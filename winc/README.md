@@ -16,32 +16,37 @@ setup `.exe` or `.msi`.
 
 ## What the install does
 
-| Step          | What                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Install       | `mise use --global github:DEEIX-AI/Winc` (portable `Winc-<v>-windows-x64-portable.zip`; `bin\winc.cmd` goes on PATH)     |
-| Data folder   | Removes the portable `data` folder next to `winc.exe` (backed up to `BACKUP_DIR` when it holds more than its README)     |
-| Update checks | `update.autoCheck: false` and `plugins.checkUpdates: false` in `%APPDATA%\winc\config.json`; other keys are kept         |
+| Step          | What                                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Install       | `mise use --global github:DEEIX-AI/Winc` with a `postinstall` hook (portable `Winc-<v>-windows-x64-portable.zip`; `bin\winc.cmd` goes on PATH)                                                                            |
+| Data folder   | The hook deletes the portable `data` folder next to `winc.exe` after every install and `mise upgrade`; the stage also removes one left by an older install (backed up to `BACKUP_DIR` when it holds more than its README) |
+| Update checks | `update.autoCheck: false` and `plugins.checkUpdates: false` in `%APPDATA%\winc\config.json`; other keys are kept                                                                                                          |
 
 While the `data` folder exists, Winc keeps its settings, recent folders and
 unsaved-change backups in it: inside mise's per-version folder, which an
 upgrade replaces. Without it Winc uses `%APPDATA%\winc` and
-`%LOCALAPPDATA%\winc`, which survive upgrades. If Winc is running, both
-steps are skipped with a WARN: quit it and re-run.
+`%LOCALAPPDATA%\winc`, which every version shares, so **your settings stay
+the same across upgrades**. The hook lives in mise's global config:
+
+```toml
+"github:DEEIX-AI/Winc" = { version = "latest", postinstall = "pwsh -NoProfile -Command Remove-Item ... 'data' ...; exit 0" }
+```
+
+If Winc is running, the stage skips its own data-folder and settings steps
+with a WARN: quit it and re-run.
 
 ## Install, update, remove
 
-| Command                                        | Action                                                                                   |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `pwsh ./main.ps1 -Tool winc`                   | Install (newest release), remove the portable data folder, turn off update checks        |
-| `winc <folder>`                                | Open a folder (new terminal after the first install)                                     |
-| `winc file:line`                               | Open a file at a line                                                                    |
-| `mise outdated github:DEEIX-AI/Winc`           | Show whether a newer release exists; installs nothing                                    |
-| `mise upgrade github:DEEIX-AI/Winc`            | Update to the newest release, **then re-run** `pwsh ./main.ps1 -Tool winc`               |
-| `mise unuse --global github:DEEIX-AI/Winc`     | Remove: drops it from mise's global config and uninstalls it                             |
+| Command                                    | Action                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `pwsh ./main.ps1 -Tool winc`               | Install (newest release), remove the portable data folder, turn off update checks    |
+| `winc <folder>`                            | Open a folder (new terminal after the first install)                                 |
+| `winc file:line`                           | Open a file at a line                                                                |
+| `mise outdated github:DEEIX-AI/Winc`       | Show whether a newer release exists; installs nothing                                |
+| `mise upgrade github:DEEIX-AI/Winc`        | Update to the newest release (the hook removes its `data` folder; settings are kept) |
+| `mise unuse --global github:DEEIX-AI/Winc` | Remove: drops it from mise's global config and uninstalls it                         |
 
-**Re-run the stage after every `mise upgrade`**: the new version comes with
-its own `data` folder, and until it is removed Winc starts with default
-settings and its update check on. mise holds back releases younger than
+mise holds back releases younger than
 `minimum_release_age` (24h by default), so `mise outdated` can lag a day
 behind GitHub.
 
@@ -59,6 +64,36 @@ previous file is backed up first, and comments in it are not kept.
 `mise unuse` removes only the program. To remove your settings too (pwsh):
 `Remove-Item -Recurse -Force "$env:APPDATA\winc", "$env:LOCALAPPDATA\winc"`.
 
+## Font sizes
+
+Four settings in `%APPDATA%\winc\config.json`, ranges from Winc's source
+(`crates/winc-config/src/config.rs` at v0.4.0); a value outside its range is
+reported as a config problem.
+
+| Key             | What                        | Default        | Range   |
+| --------------- | --------------------------- | -------------- | ------- |
+| `editor.size`   | Code editor                 | 12             | 8 to 32 |
+| `ui.size`       | Interface (menus, sidebars) | 13             | 8 to 24 |
+| `markdown.size` | Markdown preview body       | set by Winc    | 8 to 32 |
+| `terminal.size` | Built-in terminal           | not checked    | 8 to 32 |
+
+`ui.zoom` (70 to 200, percent) scales the whole window instead.
+Increase/Decrease Font Size (`Shift+Alt+.` / `Shift+Alt+,`) changes only
+`editor.size`. To set all four to one value, quit Winc and run (pwsh; other
+keys are kept, comments are not):
+
+```powershell
+$size = 19
+$path = Join-Path $env:APPDATA "winc" "config.json"
+$config = if (Test-Path $path) { Get-Content $path -Raw | ConvertFrom-Json -AsHashtable } else { [ordered]@{} }
+foreach ($section in "editor", "ui", "markdown", "terminal") {
+  if ($config[$section] -isnot [System.Collections.IDictionary]) { $config[$section] = [ordered]@{} }
+  $config[$section]["size"] = $size
+}
+New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
+$config | ConvertTo-Json -Depth 64 | Set-Content $path -Encoding utf8NoBOM
+```
+
 ## Java and Maven
 
 Not set up by this stage. Winc ships no language servers and no Java
@@ -72,5 +107,5 @@ work use IntelliJ, VS Code or RSCode ([`vscode/README.md`](../vscode/README.md))
 - Which asset mise's `github:` backend picks on Linux (the release also ships
   a bare `winc-server` binary), hence Windows only.
 - Winc's behavior after the `data` folder is removed was taken from the
-  archive's `data\README.txt` and the manual; the editor window was not
-  opened here.
+  archive's `data\README.txt` and the manual, and the font sizes from its
+  source; the editor window was not opened here.

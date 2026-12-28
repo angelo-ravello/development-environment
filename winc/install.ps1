@@ -17,10 +17,18 @@
 # The portable archive ships a data\ folder next to winc.exe; while it exists
 # Winc keeps settings, recent folders and unsaved-change backups there
 # (data\README.txt), i.e. inside mise's per-version install folder, so they
-# would be lost on every upgrade. This script removes it (backing it up first
-# when it holds more than README.txt), so Winc uses %APPDATA%\winc and
-# %LOCALAPPDATA%\winc instead. A `mise upgrade` brings data\ back with the new
-# version: re-run this stage after upgrading (see winc/README.md).
+# would be lost on every upgrade. Without it Winc uses %APPDATA%\winc and
+# %LOCALAPPDATA%\winc, which every version shares. So the tool is registered
+# with a mise `postinstall` hook that deletes data\ right after each install,
+# `mise upgrade` included ($env:MISE_TOOL_INSTALL_PATH is the new version's
+# folder; checked with mise 2026.12.9: 0.3.1030 -> 0.4.0 upgrade left no
+# data\). `exit 0` is load-bearing: pwsh -Command exits 1 when Remove-Item
+# finds nothing, even with -ErrorAction Ignore, and a failing hook would fail
+# the install if a release ever drops data\. `mise use --global` with the
+# option writes `{ version = "latest", postinstall = "..." }`, replaces an
+# older plain `= "latest"` entry and is a no-op on re-runs. This script still
+# removes a data\ folder left in the current version (installed before the
+# hook existed), backing it up first when it holds more than README.txt.
 #
 # Update checks: `update.autoCheck` (launch + daily) and
 # `plugins.checkUpdates` are set to false in %APPDATA%\winc\config.json (key
@@ -46,7 +54,9 @@ if (-not $IsWindows) {
 }
 
 $paths = Get-BootstrapPaths
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $tool) -Label "mise use --global $tool"
+# No commas or square brackets in the hook: mise splits tool options on them.
+$postinstall = 'pwsh -NoProfile -Command Remove-Item -Recurse -Force -LiteralPath (Join-Path $env:MISE_TOOL_INSTALL_PATH ''data'') -ErrorAction Ignore; exit 0'
+Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "$tool[postinstall=$postinstall]") -Label "mise use --global $tool (postinstall: remove the portable data folder)"
 
 if (Get-Process -Name "winc" -ErrorAction SilentlyContinue) {
   Write-Log -Tag $tag -Level "WARN" -Message "Winc is running - data folder and update settings skipped: quit Winc and re-run pwsh ./main.ps1 -Tool winc"
@@ -102,4 +112,4 @@ if ($null -eq $current) {
   [void](Set-JsonSettingValues -Path $configPath -Values $values -BackupDir $paths.BackupDir -Tag $tag)
 }
 
-Write-Log -Tag $tag -Message "Done. Open a NEW terminal and run: winc <folder>. Update/remove: see winc/README.md (re-run this stage after mise upgrade)."
+Write-Log -Tag $tag -Message "Done. Open a NEW terminal and run: winc <folder>. Update/remove: see winc/README.md."
