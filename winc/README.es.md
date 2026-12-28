@@ -1,0 +1,79 @@
+# Winc — guía rápida
+
+[English](README.md) · **Español**
+
+Herramienta opcional, solo Windows: no está en la `A` del menú ni en `-All`.
+[Winc](https://github.com/DEEIX-AI/Winc) es un editor de código nativo
+escrito en Rust con su propio toolkit de interfaz (GPL-3.0, primera versión en
+noviembre de 2026). Trae Git integrado, una terminal, preview de Markdown
+(pulldown-cmark, con matemática y Mermaid; `Ctrl` + rueda hace zoom en
+imágenes y SVG) y un cliente opcional de servidores de lenguaje.
+
+Se instala con el backend genérico `github:` de mise: Winc no está en el
+registry de mise ni en aqua, así que el `.zip` portable se descarga sin
+verificar checksum. Todo lo de abajo pasa por mise, nunca por el `.exe` o
+`.msi` de instalación de Winc.
+
+## Qué hace la instalación
+
+| Paso                          | Qué                                                                                                                         |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Instalación                   | `mise use --global github:DEEIX-AI/Winc` (`Winc-<v>-windows-x64-portable.zip` portable; `bin\winc.cmd` queda en el PATH)    |
+| Carpeta de datos              | Elimina la carpeta portable `data` junto a `winc.exe` (con respaldo en `BACKUP_DIR` si tiene algo más que su README)        |
+| Búsqueda de actualizaciones   | `update.autoCheck: false` y `plugins.checkUpdates: false` en `%APPDATA%\winc\config.json`; las demás claves se conservan    |
+
+Mientras exista la carpeta `data`, Winc guarda ahí su configuración, las
+carpetas recientes y los respaldos de cambios sin guardar: dentro de la
+carpeta por versión de mise, que un upgrade reemplaza. Sin ella, Winc usa
+`%APPDATA%\winc` y `%LOCALAPPDATA%\winc`, que sobreviven a los upgrades. Si
+Winc está abierto, los dos pasos se saltan con un WARN: ciérralo y vuelve a
+ejecutar.
+
+## Instalar, actualizar, eliminar
+
+| Comando                                        | Acción                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `pwsh ./main.ps1 -Tool winc`                   | Instala (release más nueva), elimina la carpeta portable de datos y apaga las actualizaciones   |
+| `winc <folder>`                                | Abre una carpeta (terminal nueva después de la primera instalación)                             |
+| `winc file:line`                               | Abre un archivo en una línea                                                                    |
+| `mise outdated github:DEEIX-AI/Winc`           | Muestra si hay una release más nueva; no instala nada                                           |
+| `mise upgrade github:DEEIX-AI/Winc`            | Actualiza a la release más nueva, **y luego vuelve a ejecutar** `pwsh ./main.ps1 -Tool winc`    |
+| `mise unuse --global github:DEEIX-AI/Winc`     | Elimina: lo quita de la configuración global de mise y lo desinstala                            |
+
+**Vuelve a ejecutar la etapa después de cada `mise upgrade`**: la versión
+nueva trae su propia carpeta `data` y, hasta que se elimine, Winc arranca con
+la configuración por defecto y la búsqueda de actualizaciones encendida. mise
+retiene las releases más nuevas que `minimum_release_age` (24 h por
+defecto), así que `mise outdated` puede ir un día detrás de GitHub.
+
+## Configuración y datos
+
+| Ruta                          | Qué                                                                  |
+| ----------------------------- | -------------------------------------------------------------------- |
+| `%APPDATA%\winc\config.json`  | Configuración de usuario (JSONC; Settings > Global Config File)      |
+| `%APPDATA%\winc`              | Configuración y carpetas recientes                                   |
+| `%LOCALAPPDATA%\winc`         | Respaldos de cambios sin guardar y otro estado                       |
+| `<project>\.winc\config.json` | Configuración del proyecto (formato, servidor LSP, color de ventana) |
+
+Esta etapa reescribe `config.json` solo cuando una de sus dos claves es
+distinta; antes respalda el archivo anterior, y los comentarios no se
+conservan. `mise unuse` elimina solo el programa. Para eliminar también tu
+configuración (pwsh):
+`Remove-Item -Recurse -Force "$env:APPDATA\winc", "$env:LOCALAPPDATA\winc"`.
+
+## Java y Maven
+
+Esta etapa no los configura. Winc no trae servidores de lenguaje ni debugger
+de Java. jdtls se puede agregar a mano como comando personalizado
+(`lsp.commands` en `config.json`), y los plugins `winc.java` / `winc.maven`
+ejecutan `javac`, JShell y goals de Maven. El manual de Winc no cubre
+Lombok. Para trabajar con Java usa IntelliJ, VS Code o RSCode
+([`vscode/README.es.md`](../vscode/README.es.md)).
+
+## No verificado
+
+- Qué asset elige el backend `github:` de mise en Linux (la release también
+  trae un binario `winc-server` suelto); por eso es solo Windows.
+- El comportamiento de Winc sin la carpeta `data` se tomó del
+  `data\README.txt` del archivo y del manual; aquí no se abrió la ventana del
+  editor.
