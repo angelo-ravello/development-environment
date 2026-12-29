@@ -21,6 +21,7 @@ verificar checksum. Todo lo de abajo pasa por mise, nunca por el `.exe` o
 | Instalación                 | `mise use --global github:DEEIX-AI/Winc` con un hook `postinstall` (`Winc-<v>-windows-x64-portable.zip` portable; `bin\winc.cmd` queda en el PATH)                                                                                                   |
 | Carpeta de datos            | El hook elimina la carpeta portable `data` junto a `winc.exe` después de cada instalación y cada `mise upgrade`; la etapa también elimina la que haya dejado una instalación anterior (con respaldo en `BACKUP_DIR` si tiene algo más que su README) |
 | Búsqueda de actualizaciones | `update.autoCheck: false` y `plugins.checkUpdates: false` en `%APPDATA%\winc\config.json`; las demás claves se conservan                                                                                                                             |
+| Tamaños de letra            | `editor.size`, `ui.size`, `markdown.size` y `terminal.size` con los valores por defecto de Winc, solo si faltan (ver [Tamaños de letra](#tamaños-de-letra))                                                                                          |
 
 Mientras exista la carpeta `data`, Winc guarda ahí su configuración, las
 carpetas recientes y los respaldos de cambios sin guardar: dentro de la
@@ -67,21 +68,40 @@ configuración (pwsh):
 
 ## Tamaños de letra
 
-Cuatro valores en `%APPDATA%\winc\config.json`, con los rangos del código de
-Winc (`crates/winc-config/src/config.rs` en v0.4.0); un valor fuera de rango
-se reporta como problema de configuración.
+La instalación escribe los cuatro tamaños en `%APPDATA%\winc\config.json`
+con los valores por defecto de Winc, para que estén a la vista y sean fáciles
+de cambiar. Solo agrega una clave que falte: un tamaño que ya definiste (a
+mano o en Settings) nunca se sobrescribe, tampoco al volver a ejecutarla.
+Valores por defecto y rangos del código de Winc en v0.4.0; un valor fuera de
+rango se reporta como problema de configuración.
 
-| Clave           | Qué                                 | Por defecto     | Rango    |
-| --------------- | ----------------------------------- | --------------- | -------- |
-| `editor.size`   | Editor de código                    | 12              | 8 a 32   |
-| `ui.size`       | Interfaz (menús, barras laterales)  | 13              | 8 a 24   |
-| `markdown.size` | Cuerpo del preview de Markdown      | lo define Winc  | 8 a 32   |
-| `terminal.size` | Terminal integrada                  | no verificado   | 8 a 32   |
+| Clave           | Qué                                | Se escribe | Rango  | Página de Settings     |
+| --------------- | ---------------------------------- | ---------- | ------ | ---------------------- |
+| `editor.size`   | Editor de código                   | 12         | 8 a 32 | Editor > Font Size     |
+| `ui.size`       | Interfaz (menús, barras laterales) | 13         | 8 a 24 | Appearance > Font Size |
+| `markdown.size` | Cuerpo del preview de Markdown     | 15         | 8 a 32 | Markdown > Font Size   |
+| `terminal.size` | Terminal integrada                 | 12         | 8 a 32 | Terminal > Font Size   |
 
+Sin `markdown.size`, Winc calcula el preview como tamaño del editor × 16/13
+(15 para 12); una vez definida la clave, ya no sigue al tamaño del editor.
 `ui.zoom` (70 a 200, en porcentaje) escala la ventana entera en su lugar.
-Increase/Decrease Font Size (`Shift+Alt+.` / `Shift+Alt+,`) cambia solo
-`editor.size`. Para poner los cuatro en un mismo valor, cierra Winc y ejecuta
-(pwsh; las demás claves se conservan, los comentarios no):
+
+### Dónde cambiarlos
+
+| Dónde                            | Cómo                                                                                                            |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Ventana de Settings              | `Ctrl+Alt+S` (keymap IDEA, el predeterminado; `Ctrl+,` con el keymap de VS Code), o `Ctrl+Shift+A` y `Settings` |
+| Archivo de configuración en Winc | Settings > General > Global Config File > Open, o `Ctrl+Shift+A` y `Open Global Config File`                    |
+| Archivo fuera de Winc            | `%APPDATA%\winc\config.json` (JSONC: admite comentarios y comas finales)                                        |
+| Solo el tamaño del editor        | Increase/Decrease Font Size (`Shift+Alt+.` / `Shift+Alt+,`)                                                     |
+
+En el teclado US-International, `Ctrl+Alt+S` es `AltGr+S`: si escribe `ß`,
+usa `Ctrl+Shift+A`. Guardar `config.json` dentro de Winc lo aplica al
+instante. Cuando Settings reescribe un archivo con comentarios, Winc primero
+lo guarda como `config.json.bak` en la misma carpeta.
+
+Para poner los cuatro en un mismo valor, cierra Winc y ejecuta (pwsh; las
+demás claves se conservan, los comentarios no):
 
 ```powershell
 $size = 19

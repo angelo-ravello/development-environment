@@ -40,6 +40,14 @@
 # a file that does not parse is left alone with a WARN). Skipped while Winc
 # runs, since it may write the file back from memory.
 #
+# Font sizes: editor.size, ui.size, markdown.size and terminal.size are
+# written with Winc's own defaults (checked in the v0.4.0 source: CODE_FONT 12
+# and UI_FONT 13 in winc-theme; terminal.size unset = CODE_FONT; markdown.size
+# unset = round(editor size * 16/13) = 15 in winc-app preview/markdown/laid.rs)
+# so the keys are visible in the file and easy to change. Only a missing key is
+# written, never one that is already set. Side effect: an explicit
+# markdown.size no longer follows the editor size.
+#
 # -ConfigDir: tests only, a throwaway folder standing in for %APPDATA%\winc.
 param([string]$ConfigDir)
 $ErrorActionPreference = "Stop"
@@ -90,6 +98,7 @@ if ($LASTEXITCODE -eq 0 -and $installDir) {
 $configRoot = if ($ConfigDir) { $ConfigDir } else { Join-Path $env:APPDATA "winc" }
 $configPath = Join-Path $configRoot "config.json"
 $sections = [ordered]@{ update = "autoCheck"; plugins = "checkUpdates" }
+$fontSizes = [ordered]@{ editor = 12; ui = 13; markdown = 15; terminal = 12 }
 $current = @{}
 if (Test-Path -LiteralPath $configPath) {
   try {
@@ -108,6 +117,16 @@ if ($null -eq $current) {
     if ($current[$section] -is [System.Collections.IDictionary]) { $object = $current[$section] }
     $object[$sections[$section]] = $false
     $values[$section] = $object
+  }
+  # Font sizes written out at Winc's own defaults (see header), only when the
+  # key is missing: a size the user picked (Settings or by hand) is kept.
+  foreach ($section in $fontSizes.Keys) {
+    $object = [ordered]@{}
+    if ($current[$section] -is [System.Collections.IDictionary]) { $object = $current[$section] }
+    if (-not $object.Contains("size")) {
+      $object["size"] = $fontSizes[$section]
+      $values[$section] = $object
+    }
   }
   [void](Set-JsonSettingValues -Path $configPath -Values $values -BackupDir $paths.BackupDir -Tag $tag)
 }
