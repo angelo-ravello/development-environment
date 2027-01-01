@@ -603,7 +603,7 @@ function Get-LocalMavenInfo {
 # Installed versions of a mise tool as reported by mise: objects with
 # .version (e.g. "temurin-17.0.21+9", "local-21") and .install_path.
 # RUST__VERSION / NODE__VERSION (application.properties, OPTIONAL): version
-# pins. Returns the trimmed value, "" when absent/empty (= latest Rust /
+# pins; RUST__TARGETS: extra rustup targets, comma-separated. Returns the trimmed value, "" when absent/empty (= latest Rust /
 # current Node LTS), and throws on a malformed one. Same rules as prereq.
 function Get-ToolVersionError {
   param([Parameter(Mandatory)][string]$Key, [AllowEmptyString()][string]$Value)
@@ -611,10 +611,11 @@ function Get-ToolVersionError {
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
   if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  if ($Key -eq "RUST__TARGETS" -and $v -notmatch '^[a-z0-9_.-]+(\s*,\s*[a-z0-9_.-]+)*$') { return "'$v' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" }
   return $null
 }
 function Get-ToolVersionPin {
-  param([Parameter(Mandatory)][ValidateSet("RUST__VERSION", "NODE__VERSION")][string]$Key)
+  param([Parameter(Mandatory)][ValidateSet("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")][string]$Key)
   $value = ([string](Get-AppConfig)[$Key]).Trim()
   $err = Get-ToolVersionError -Key $Key -Value $value
   if ($err) { throw "${Key} in application.properties: $err" }
@@ -867,7 +868,7 @@ function Test-AppConfigComplete {
   # CORPORATE__RESTRICTED is optional: absent or empty means false. When set
   # it must be true or false.
   # RUST__VERSION / NODE__VERSION are optional version pins.
-  foreach ($key in @("RUST__VERSION", "NODE__VERSION")) {
+  foreach ($key in @("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")) {
     $err = Get-ToolVersionError -Key $key -Value ([string]$config[$key])
     if ($err) { $bad += "$key ($err)" }
   }

@@ -345,6 +345,7 @@ JAVA__DEFAULT=25                              # system default (java/javac, JAVA
 JAVA__LOCAL_PATHS=                            # OPTIONAL, may be empty: existing JDK homes, ";"-separated
 MAVEN__LOCAL_PATH=                            # OPTIONAL, may be empty: an existing Maven home
 RUST__VERSION=1.101.0                         # OPTIONAL, may be empty (= newest stable): exact Rust version, the only toolchain kept
+RUST__TARGETS=                                # OPTIONAL, may be empty: extra rustup targets, comma-separated (e.g. aarch64-linux-android)
 NODE__VERSION=26                              # OPTIONAL, may be empty (= LTS): Node major, newest patch kept, other versions uninstalled
 FOLDER__SHORTCUTS=                            # OPTIONAL, may be empty: up to 9 folders for yazi's g 1..g 9 and nav's t, ";"-separated
 CORPORATE__RESTRICTED=                        # OPTIONAL, may be empty (= false): true on a corporate machine, WezTerm is removed instead of installed
@@ -422,7 +423,12 @@ salvo que estén instaladas las MSVC C++ Build Tools (se detectan con
 `vswhere`): un toolchain `*-msvc` necesita el `link.exe` de Microsoft.
 Instalar Visual Studio Build Tools (carga de trabajo C++) requiere admin, así
 que queda como paso manual; después vuelve a ejecutar `-Tool rust` para
-pasar a MSVC.
+pasar a MSVC. `RUST__TARGETS` (separados por coma, por ejemplo
+`aarch64-linux-android,x86_64-linux-android` para Android con `cargo ndk`) se
+agregan al toolchain fijado con `rustup target add`, así una nueva
+`RUST__VERSION` conserva los mismos targets. Los builds de Android funcionan
+con el toolchain GNU: el clang del NDK enlaza el `.so`, y el toolchain del
+host solo compila `build.rs` y las macros procedurales.
 
 **Atajos de yazi (clave opcional).** `FOLDER__SHORTCUTS` es una tercera clave
 que puede estar vacía o ausente: hasta 9 carpetas, separadas por `;`, cada

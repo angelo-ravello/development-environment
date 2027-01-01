@@ -92,8 +92,9 @@ REQUIRED_KEYS="$PATH_KEYS GIT__NAME GIT__EMAIL GIT__SSL_VERIFY JAVA__VERSIONS JA
 # local Maven home (empty = download them with mise instead) and FOLDER__SHORTCUTS
 # (";"-separated folders for yazi's "g 1".."g 9"; empty = no shortcuts).
 # CORPORATE__RESTRICTED is optional too: true/false, empty = false.
-# RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS).
-OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION NODE__VERSION FOLDER__SHORTCUTS CORPORATE__RESTRICTED"
+# RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS);
+# RUST__TARGETS optional extra rustup targets (comma-separated, empty = none).
+OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION RUST__TARGETS NODE__VERSION FOLDER__SHORTCUTS CORPORATE__RESTRICTED"
 ALL_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
 
 tool_version_error() {
@@ -103,6 +104,7 @@ tool_version_error() {
   case "$1" in
     RUST__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Rust version like 1.101.0, or empty" "$2" ;;
     NODE__VERSION) printf '%s' "$2" | grep -qE '^[1-9][0-9]{0,2}$' || printf "'%s' must be a Node major version like 26, or empty" "$2" ;;
+    RUST__TARGETS) printf '%s' "$2" | grep -qE '^[a-z0-9_.-]+([[:space:]]*,[[:space:]]*[a-z0-9_.-]+)*$' || printf "'%s' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" "$2" ;;
   esac
 }
 
@@ -254,9 +256,11 @@ ask_setting() {
         msg="$(local_paths_error "$key" "$ANSWER")"
         if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
         return 0 ;;
-      RUST__VERSION|NODE__VERSION)
+      RUST__VERSION|RUST__TARGETS|NODE__VERSION)
         # Optional: Enter = the shown default (empty when none), "-" clears it.
-        if [ "$key" = RUST__VERSION ]; then
+        if [ "$key" = RUST__TARGETS ]; then
+          ask "RUST__TARGETS (optional: extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none; Enter = keep, - clears)" "$default"
+        elif [ "$key" = RUST__VERSION ]; then
           ask "RUST__VERSION (optional: exact Rust version to pin, e.g. 1.101.0; empty = latest; Enter = keep, - clears)" "$default"
         else
           ask "NODE__VERSION (optional: Node major version to pin, e.g. 26; empty = current LTS; Enter = keep, - clears)" "$default"
@@ -381,6 +385,8 @@ write_config() {
       "# (e.g. 1.101.0; empty = latest), NODE__VERSION = Node major (e.g. 26; empty =" \
       "# current LTS). Older installs of each are uninstalled by their stage." \
       "RUST__VERSION=$CUR_RUST__VERSION" \
+      "# OPTIONAL: extra rustup targets added to that toolchain, comma-separated." \
+      "RUST__TARGETS=$CUR_RUST__TARGETS" \
       "NODE__VERSION=$CUR_NODE__VERSION" \
       "" \
       "# OPTIONAL (may be empty = none): up to 9 folders for yazi's g 1 .. g 9 and nav's t," \
@@ -413,7 +419,7 @@ default_for() {
   [ -f "$CONFIG_FILE" ] && value="$(get_config_value "$key")"
   case "$key" in
     JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|CORPORATE__RESTRICTED) ;;   # optional: the file's value, else empty
-    RUST__VERSION|NODE__VERSION)
+    RUST__VERSION|RUST__TARGETS|NODE__VERSION)
       # A pin absent from the file (older file) offers the sample's pin.
       if [ ! -f "$CONFIG_FILE" ] || ! grep -qE "^[[:space:]]*${key}[[:space:]]*=" "$CONFIG_FILE"; then
         value="$(get_config_value "$key" "$SAMPLE_FILE")"
@@ -457,7 +463,7 @@ invalid_keys() {
       case "$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')" in ''|true|false) ;; *) out="$out $key" ;; esac
       continue
     fi
-    case "$key" in RUST__VERSION|NODE__VERSION)
+    case "$key" in RUST__VERSION|RUST__TARGETS|NODE__VERSION)
       [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key"
       continue ;;
     esac
@@ -539,6 +545,7 @@ if [ "$INTERACTIVE" = 1 ]; then
     printf '  %-24s %s\n' JAVA__LOCAL_PATHS "$(get_config_value JAVA__LOCAL_PATHS)" >&2
     printf '  %-24s %s\n' MAVEN__LOCAL_PATH "$(get_config_value MAVEN__LOCAL_PATH)" >&2
     printf '  %-24s %s\n' RUST__VERSION "$(get_config_value RUST__VERSION)" >&2
+    printf '  %-24s %s\n' RUST__TARGETS "$(get_config_value RUST__TARGETS)" >&2
     printf '  %-24s %s\n' NODE__VERSION "$(get_config_value NODE__VERSION)" >&2
     printf '  %-24s %s\n' FOLDER__SHORTCUTS "$(get_config_value FOLDER__SHORTCUTS)" >&2
     printf '  %-24s %s\n' CORPORATE__RESTRICTED "$(get_config_value CORPORATE__RESTRICTED)" >&2

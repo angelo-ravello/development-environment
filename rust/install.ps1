@@ -22,6 +22,12 @@
 # Channel toolchains (stable, beta, nightly...) are kept: a project's
 # rust-toolchain.toml may ask for them. rustup's default is set to the
 # pinned toolchain, so `cargo` outside mise's shims matches too.
+#
+# Targets: RUST__TARGETS (optional, comma-separated, e.g.
+# aarch64-linux-android,x86_64-linux-android) are added to the pinned
+# toolchain with `rustup target add` (a no-op when already there), so a new
+# RUST__VERSION comes with the same cross-compilation targets. A target
+# dropped from the list is not removed from the toolchain.
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
@@ -46,6 +52,12 @@ if ($rustup) {
   Invoke-ExternalCommand -Exe $rustup.Source -Arguments @("default", $wanted) -Label "rustup default $wanted"
 } else {
   Write-Log -Tag "rust" -Level "WARN" -Message "rustup not found on PATH: its default toolchain was not changed (mise's shims still use $wanted)."
+}
+
+$targets = @((Get-ToolVersionPin -Key "RUST__TARGETS") -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+if ($targets.Count -gt 0) {
+  if (-not $rustup) { throw "RUST__TARGETS is set ($($targets -join ', ')) but rustup is not on PATH to add them." }
+  Invoke-ExternalCommand -Exe $rustup.Source -Arguments (@("target", "add", "--toolchain", $wanted) + $targets) -Label "rustup target add $($targets -join ' ')"
 }
 
 # --- 3. Uninstall the other toolchains (after the new one is in place) ---

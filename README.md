@@ -325,6 +325,7 @@ JAVA__DEFAULT=25                              # system default (java/javac, JAVA
 JAVA__LOCAL_PATHS=                            # OPTIONAL, may be empty: existing JDK homes, ";"-separated
 MAVEN__LOCAL_PATH=                            # OPTIONAL, may be empty: an existing Maven home
 RUST__VERSION=1.101.0                         # OPTIONAL, may be empty (= newest stable): exact Rust version, the only toolchain kept
+RUST__TARGETS=                                # OPTIONAL, may be empty: extra rustup targets, comma-separated (e.g. aarch64-linux-android)
 NODE__VERSION=26                              # OPTIONAL, may be empty (= LTS): Node major, newest patch kept, other versions uninstalled
 FOLDER__SHORTCUTS=                            # OPTIONAL, may be empty: up to 9 folders for yazi's g 1..g 9 and nav's t, ";"-separated
 CORPORATE__RESTRICTED=                        # OPTIONAL, may be empty (= false): true on a corporate machine, WezTerm is removed instead of installed
@@ -393,7 +394,12 @@ toolchain (`<version>-x86_64-pc-windows-gnu`, ships its own linker) unless
 the MSVC C++ build tools are installed (found with `vswhere`): a `*-msvc`
 toolchain needs Microsoft's `link.exe`. Installing Visual Studio Build
 Tools (C++ workload) needs admin, so it stays a manual step; re-run
-`-Tool rust` afterwards to switch to MSVC.
+`-Tool rust` afterwards to switch to MSVC. `RUST__TARGETS` (comma-separated,
+e.g. `aarch64-linux-android,x86_64-linux-android` for Android with
+`cargo ndk`) is added to the pinned toolchain with `rustup target add`, so a
+new `RUST__VERSION` keeps the same targets. Android builds work with the GNU
+toolchain: the NDK's clang links the `.so`, the host toolchain only builds
+`build.rs` and proc macros.
 
 **yazi shortcuts (optional key).** `FOLDER__SHORTCUTS` is a third key that may be
 empty or absent: up to 9 folders, `;`-separated, each an absolute path for the

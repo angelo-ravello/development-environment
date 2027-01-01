@@ -116,9 +116,10 @@ $RequiredKeys = $PathKeys + @("GIT__NAME", "GIT__EMAIL", "GIT__SSL_VERIFY") + $J
 # local Maven home (empty = download them with mise instead) and FOLDER__SHORTCUTS
 # (";"-separated folders for yazi's "g 1".."g 9"; empty = no shortcuts).
 # CORPORATE__RESTRICTED is optional too: true/false, empty = false.
-# RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS).
-$OptionalKeys = @("JAVA__LOCAL_PATHS", "MAVEN__LOCAL_PATH", "RUST__VERSION", "NODE__VERSION", "FOLDER__SHORTCUTS", "CORPORATE__RESTRICTED")
-$VersionKeys = @("RUST__VERSION", "NODE__VERSION")
+# RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS);
+# RUST__TARGETS optional extra rustup targets (comma-separated, empty = none).
+$OptionalKeys = @("JAVA__LOCAL_PATHS", "MAVEN__LOCAL_PATH", "RUST__VERSION", "RUST__TARGETS", "NODE__VERSION", "FOLDER__SHORTCUTS", "CORPORATE__RESTRICTED")
+$ToolPinKeys = @("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")
 
 # Returns an error message for a non-empty, malformed version pin, else $null.
 function Get-ToolVersionError {
@@ -127,6 +128,7 @@ function Get-ToolVersionError {
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
   if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  if ($Key -eq "RUST__TARGETS" -and $v -notmatch '^[a-z0-9_.-]+(\s*,\s*[a-z0-9_.-]+)*$') { return "'$v' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" }
   return $null
 }
 $KnownKeys = $RequiredKeys + $OptionalKeys
@@ -266,9 +268,13 @@ function Read-ConfigSettings {
         $result[$key] = $v
         break
       }
-    } elseif ($VersionKeys -contains $key) {
+    } elseif ($ToolPinKeys -contains $key) {
       # Optional: Enter = the shown default (empty when there is none), "-" clears it.
-      $what = if ($key -eq "RUST__VERSION") { "exact Rust version to pin, e.g. 1.101.0; empty = latest" } else { "Node major version to pin, e.g. 26; empty = current LTS" }
+      $what = switch ($key) {
+        "RUST__VERSION" { "exact Rust version to pin, e.g. 1.101.0; empty = latest" }
+        "RUST__TARGETS" { "extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none" }
+        default { "Node major version to pin, e.g. 26; empty = current LTS" }
+      }
       while ($true) {
         $v = ([string](Read-Answer -Prompt "$key (optional: $what; Enter = keep, - clears)" -Default $Defaults[$key])).Trim()
         if ($v -eq "-") { $v = "" }
@@ -388,6 +394,8 @@ function New-ConfigText {
     "# (e.g. 1.101.0; empty = latest), NODE__VERSION = Node major (e.g. 26; empty =",
     "# current LTS). Older installs of each are uninstalled by their stage.",
     "RUST__VERSION=$($Values['RUST__VERSION'])",
+    "# OPTIONAL: extra rustup targets added to that toolchain, comma-separated.",
+    "RUST__TARGETS=$($Values['RUST__TARGETS'])",
     "NODE__VERSION=$($Values['NODE__VERSION'])",
     "",
     "# OPTIONAL (may be empty = none): up to 9 folders for yazi's g 1 .. g 9 and nav's t,",
@@ -445,7 +453,7 @@ function Get-InvalidConfigKeys {
     if (-not $Config.ContainsKey($key)) { if ($AskAbsentOptional) { $bad += $key }; continue }
     if ($key -eq "FOLDER__SHORTCUTS") { if (Get-ShortcutListError -Value $Config[$key]) { $bad += $key }; continue }
     if ($key -eq "CORPORATE__RESTRICTED") { if ($Config[$key] -and $Config[$key] -notmatch '^(?i:true|false)$') { $bad += $key }; continue }
-    if ($VersionKeys -contains $key) { if (Get-ToolVersionError -Key $key -Value $Config[$key]) { $bad += $key }; continue }
+    if ($ToolPinKeys -contains $key) { if (Get-ToolVersionError -Key $key -Value $Config[$key]) { $bad += $key }; continue }
     $exe = if ($key -eq "JAVA__LOCAL_PATHS") { "java.exe" } else { "mvn.cmd" }
     if (Get-LocalPathListError -Value $Config[$key] -Exe $exe) { $bad += $key }
   }
@@ -499,7 +507,7 @@ function Get-PromptDefaults {
   }
   $defaults["__SAMPLE_JAVA__DEFAULT"] = $sample["JAVA__DEFAULT"]
   # A version pin absent from the file (older file) offers the sample's pin.
-  foreach ($key in $VersionKeys) { if (-not $Config.ContainsKey($key)) { $defaults[$key] = $sample[$key] } }
+  foreach ($key in $ToolPinKeys) { if (-not $Config.ContainsKey($key)) { $defaults[$key] = $sample[$key] } }
   if (-not (Get-JavaVersionList -Value $defaults["JAVA__VERSIONS"])) { $defaults["JAVA__VERSIONS"] = $sample["JAVA__VERSIONS"] }
   if ($defaults["GIT__SSL_VERIFY"] -notmatch '^(?i:true|false)$') { $defaults["GIT__SSL_VERIFY"] = "true" }
   if ([string]::IsNullOrWhiteSpace($defaults["GIT__NAME"])) { $defaults["GIT__NAME"] = Get-GitConfigValue -Name "user.name" }
@@ -552,6 +560,7 @@ if ($interactive) {
     Write-Host "  JAVA__LOCAL_PATHS        $($cfg['JAVA__LOCAL_PATHS'])"
     Write-Host "  MAVEN__LOCAL_PATH        $($cfg['MAVEN__LOCAL_PATH'])"
     Write-Host "  RUST__VERSION            $($cfg['RUST__VERSION'])"
+    Write-Host "  RUST__TARGETS            $($cfg['RUST__TARGETS'])"
     Write-Host "  NODE__VERSION            $($cfg['NODE__VERSION'])"
     Write-Host "  FOLDER__SHORTCUTS        $($cfg['FOLDER__SHORTCUTS'])"
     Write-Host "  CORPORATE__RESTRICTED    $($cfg['CORPORATE__RESTRICTED'])"
