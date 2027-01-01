@@ -91,6 +91,14 @@
     # command line; Claude Code hooks parse their JSON input with it. No network
     # access at all, so nothing to turn off.
     @{ Name = 'jq'; Needs = @('mise'); Description = 'jq JSON processor (jq .key file.json)'; Mise = @('jq') }
+    # bat / eza / sd (aqua packages, checksum-verified assets; explicit aqua:
+    # specs because the registry's eza is a vfox plugin that `mise latest`
+    # clones): cat with syntax highlighting, ls with git status, find-and-
+    # replace with plain regex syntax. None of them touches the network, so
+    # there is no telemetry or update check to turn off.
+    @{ Name = 'bat'; Needs = @('mise'); Description = 'bat: cat with syntax highlighting (bat file.ps1)'; Mise = @('aqua:sharkdp/bat') }
+    @{ Name = 'eza'; Needs = @('mise'); Description = 'eza: ls with icons and git status (eza -la --git)'; Mise = @('aqua:eza-community/eza') }
+    @{ Name = 'sd'; Needs = @('mise'); Description = "sd: find and replace (sd 'old' 'new' file)"; Mise = @('aqua:chmln/sd') }
     # d2 (registry d2 = aqua:d2lang/d2): diagram language; renders .d2 to SVG
     # (PNG/PDF export downloads a headless browser on first use). No telemetry
     # or update check in its source at v0.12.2; its only network access is

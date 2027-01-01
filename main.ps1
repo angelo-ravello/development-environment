@@ -42,7 +42,7 @@
                     clone LazyVim (tmux clones its plugins with it too).
     4. fonts, windows-terminal, atac, gh, python, rust, zig, java,
        maven, fzf, zoxide, yazi, tmux, lazygit, lazysql, tree-sitter,
-       node, ripgrep, fd, rumdl, jq, d2, neovim - "soft" stages: a
+       node, ripgrep, fd, rumdl, jq, bat, eza, sd, d2, neovim - "soft" stages: a
        failure is logged and the run keeps going, since none of these block
        each other. windows-terminal no-ops on Linux (nothing to configure)
        and tmux no-ops on Windows (no native build); neovim is last
