@@ -32,18 +32,24 @@ $ErrorActionPreference = "Stop"
 # .version. $LocalVersion is the wanted local version (e.g. "3.9.9") or $null.
 #   - local mode:  every mise-installed (non-local-*) version is "superseded";
 #                  every local-* link except local-<LocalVersion> is "stale-link".
-#   - default mode: all but the newest non-local version are "old"; every
-#                  local-* link is "stale-link" (the path left MAVEN__LOCAL_PATH).
+#   - default mode: all but the kept version are "old" - $Keep (the
+#                  VERSION__MAVEN pin) when given, else the newest non-local
+#                  one; every local-* link is "stale-link" (the path left
+#                  MAVEN__LOCAL_PATH).
 function Get-MavenUninstallPlan {
-  param([Parameter(Mandatory)]$Installed, [string]$LocalVersion)
+  param([Parameter(Mandatory)]$Installed, [string]$LocalVersion, [string]$Keep)
   $plan = @()
   $regular = @($Installed | Where-Object { ([string]$_.version) -notlike "local-*" })
   $links = @($Installed | Where-Object { ([string]$_.version) -like "local-*" })
   if ($LocalVersion) {
     foreach ($r in $regular) { $plan += [pscustomobject]@{ Version = [string]$r.version; Reason = "superseded" } }
   } else {
-    $sorted = @($regular | Sort-Object -Property { Get-VersionSortKey ([string]$_.version) } -Descending)
-    foreach ($r in ($sorted | Select-Object -Skip 1)) { $plan += [pscustomobject]@{ Version = [string]$r.version; Reason = "old" } }
+    if ($Keep) {
+      foreach ($r in $regular) { if ([string]$r.version -ne $Keep) { $plan += [pscustomobject]@{ Version = [string]$r.version; Reason = "old" } } }
+    } else {
+      $sorted = @($regular | Sort-Object -Property { Get-VersionSortKey ([string]$_.version) } -Descending)
+      foreach ($r in ($sorted | Select-Object -Skip 1)) { $plan += [pscustomobject]@{ Version = [string]$r.version; Reason = "old" } }
+    }
   }
   foreach ($l in $links) {
     if ($LocalVersion -and ([string]$l.version) -eq "local-$LocalVersion") { continue }
@@ -71,16 +77,25 @@ if ($localInfo) {
   Set-MiseLink -Tool "maven" -Version $wanted -Path $localInfo.Path -Tag "maven" | Out-Null
   Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "maven@$wanted") -Label "mise use --global maven@$wanted"
 } else {
-  Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "maven@latest") -Label "mise use --global maven@latest"
+  # VERSION__MAVEN (defaults.properties) pins it; empty = latest.
+  $pin = ([string](Get-AppConfig)["VERSION__MAVEN"]).Trim()
+  $spec = Get-PinnedMiseSpec -Spec "maven" -Key "VERSION__MAVEN"
+  if ($spec -eq "maven") { $spec = "maven@latest" }
+  Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 }
 
 # --- 2. Uninstall what is no longer wanted ---
 $installed = Get-MiseInstalled -Tool "maven"
-$plan = @(Get-MavenUninstallPlan -Installed $installed -LocalVersion ($localInfo ? $localInfo.Version : $null))
+$plan = @(Get-MavenUninstallPlan -Installed $installed -LocalVersion ($localInfo ? $localInfo.Version : $null) -Keep ($localInfo ? $null : $pin))
 if (-not $localInfo) {
-  $wanted = [string](@($installed | Where-Object { $_.version -notlike "local-*" } |
-      Sort-Object -Property { Get-VersionSortKey ([string]$_.version) } -Descending | Select-Object -First 1).version)
-  Write-Log -Tag "maven" -Message "Keeping the newest mise-installed Maven: $wanted"
+  if ($pin) {
+    $wanted = $pin
+    Write-Log -Tag "maven" -Message "Keeping the pinned Maven (VERSION__MAVEN): $wanted"
+  } else {
+    $wanted = [string](@($installed | Where-Object { $_.version -notlike "local-*" } |
+        Sort-Object -Property { Get-VersionSortKey ([string]$_.version) } -Descending | Select-Object -First 1).version)
+    Write-Log -Tag "maven" -Message "Keeping the newest mise-installed Maven: $wanted"
+  }
 }
 if ($plan.Count -eq 0) { Write-Log -Tag "maven" -Message "Nothing to uninstall" }
 foreach ($entry in $plan) {

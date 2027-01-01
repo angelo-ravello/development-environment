@@ -15,7 +15,8 @@ if (-not $IsLinux) {
   return
 }
 
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "tmux") -Label "mise use --global tmux"
+$spec = Get-PinnedMiseSpec -Spec "tmux" -Key "VERSION__TMUX"   # pinned in defaults.properties
+Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 
 $paths = Get-BootstrapPaths
 $homeDir = Get-HomeDir

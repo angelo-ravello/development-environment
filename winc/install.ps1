@@ -64,7 +64,8 @@ if (-not $IsWindows) {
 $paths = Get-BootstrapPaths
 # No commas or square brackets in the hook: mise splits tool options on them.
 $postinstall = 'pwsh -NoProfile -Command Remove-Item -Recurse -Force -LiteralPath (Join-Path $env:MISE_TOOL_INSTALL_PATH ''data'') -ErrorAction Ignore; exit 0'
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "$tool[postinstall=$postinstall]") -Label "mise use --global $tool (postinstall: remove the portable data folder)"
+$spec = Get-PinnedMiseSpec -Spec "$tool[postinstall=$postinstall]" -Key "VERSION__WINC"   # pinned in defaults.properties
+Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $tool@$((Get-AppConfig)['VERSION__WINC']) (postinstall: remove the portable data folder)"
 
 if (Get-Process -Name "winc" -ErrorAction SilentlyContinue) {
   Write-Log -Tag $tag -Level "WARN" -Message "Winc is running - data folder and update settings skipped: quit Winc and re-run pwsh ./main.ps1 -Tool winc"

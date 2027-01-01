@@ -15,6 +15,7 @@
     pwsh ./main.ps1 -All -Reinstall     same, forcing mise to re-download
     pwsh ./main.ps1 -Verify             status of every tool; exit code 1
                                         when one is MISSING (-Tool narrows it)
+    pwsh ./main.ps1 -Outdated           pins (VERSION__*) with a newer release
     pwsh ./main.ps1 -List               print the tools and exit
 
   Optional tools (azure-cli, kubectl, windows-optimize, edge-tabs) are NOT part of -All nor of the
@@ -69,7 +70,8 @@ param(
   [string[]]$Tool,
   [switch]$List,
   [switch]$Verify,
-  [switch]$Reinstall
+  [switch]$Reinstall,
+  [switch]$Outdated
 )
 
 $ErrorActionPreference = "Stop"
@@ -181,9 +183,10 @@ function Write-ToolList {
 function Get-CatalogStatus {
   param([Parameter(Mandatory)][object[]]$Catalog)
   $mise = Get-MiseGlobalTools
+  $config = Get-AppConfig
   $resolve = { param($name) (Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
   $map = [ordered]@{}
-  foreach ($entry in $Catalog) { $map[$entry.Name] = Get-ToolStatus -Entry $entry -MiseTools $mise -ResolveCommand $resolve }
+  foreach ($entry in $Catalog) { $map[$entry.Name] = Get-ToolStatus -Entry $entry -MiseTools $mise -ResolveCommand $resolve -Pins (Get-EntryPins -Entry $entry -Config $config) }
   return [pscustomobject]@{ Mise = $mise; Status = $map }
 }
 
@@ -199,7 +202,7 @@ function Write-ConfigSummary {
   Write-Log -Tag "bootstrap" -Message "Configuration (defaults.properties + overrides from application.properties):"
   foreach ($key in $keys) {
     $source = ($layers.Source[$key] -eq "override") ? "override" : "default"
-    Write-Log -Tag "bootstrap" -Message ("  {0,-24} {1,-9} {2}" -f $key, $source, $layers.Effective[$key])
+    Write-Log -Tag "bootstrap" -Message ("  {0,-33} {1,-9} {2}" -f $key, $source, $layers.Effective[$key])
   }
 }
 
@@ -214,7 +217,7 @@ function Write-StatusTable {
     $version = "$($st.Version)"
     if ($version.Length -gt 22) { $version = $version.Substring(0, 20) + ".." }
     $prefix = $Numbered ? ("{0,2}. " -f $i) : "  "
-    $level = ($st.Status -eq "MISSING") ? "WARN" : "INFO"
+    $level = (@("MISSING", "DRIFT") -contains $st.Status) ? "WARN" : "INFO"
     Write-Log -Tag "bootstrap" -Level $level -Message ("{0}{1,-17} {2,-8} {3,-22} {4}{5}" -f $prefix, $entry.Name, $st.Status, $version, $entry.Description, (Get-PlatformLabel $entry.Platform))
     if ($st.Detail -and $st.Status -ne "N/A" -and $st.Status -ne "SKIP") {
       Write-Log -Tag "bootstrap" -Level $level -Message ("      -> {0}" -f $st.Detail)
@@ -222,14 +225,15 @@ function Write-StatusTable {
   }
 }
 
-# Prints the status of the given entries; returns the names that are MISSING.
+# Prints the status of the given entries; returns the names that are MISSING
+# or DRIFT (installed, but not the pinned version).
 function Invoke-Verify {
   param([Parameter(Mandatory)][object[]]$Entries, [Parameter(Mandatory)]$Status)
   Write-Log -Tag "bootstrap" -Message "Verify:"
   Write-StatusTable -Entries $Entries -Status $Status
-  $missing = @($Entries | Where-Object { $Status[$_.Name].Status -eq "MISSING" } | ForEach-Object { $_.Name })
+  $missing = @($Entries | Where-Object { @("MISSING", "DRIFT") -contains $Status[$_.Name].Status } | ForEach-Object { $_.Name })
   if ($missing.Count -gt 0) {
-    Write-Log -Tag "bootstrap" -Level "WARN" -Message "Verify: $($missing.Count) tool(s) MISSING: $($missing -join ', '). Install them with: pwsh ./main.ps1 -Tool $($missing -join ',')"
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "Verify: $($missing.Count) tool(s) MISSING or not at their pinned version (DRIFT): $($missing -join ', '). Fix them with: pwsh ./main.ps1 -Tool $($missing -join ',')"
   } else {
     Write-Log -Tag "bootstrap" -Message "Verify: every tool checked is installed."
   }
@@ -301,12 +305,38 @@ if ($List) {
 }
 
 if ($All -and $Tool) { throw "-All and -Tool are mutually exclusive." }
+if ($Outdated -and ($All -or $Tool -or $Verify -or $Reinstall)) { throw "-Outdated only reads: it cannot be combined with -All, -Tool, -Verify or -Reinstall." }
 if ($Verify -and ($All -or $Reinstall)) { throw "-Verify only checks: it cannot be combined with -All or -Reinstall (use -Tool to narrow it)." }
 
 # Every required application.properties value (this OS's paths + git identity)
 # must be filled in - prereq.ps1/prereq.sh ask for them; this catches a
 # hand-edited or skipped file before anything is installed.
 Test-AppConfigComplete
+
+if ($Outdated) {
+  # Read-only: `mise latest <spec>` for every pinned spec (mise's own
+  # release-age filter applies), compared with the pin.
+  $config = Get-AppConfig
+  $mise = Get-Command mise -ErrorAction SilentlyContinue
+  if (-not $mise) { throw "-Outdated needs mise on PATH." }
+  $newer = 0
+  foreach ($pin in (Get-CatalogPins -Catalog $Catalog -Config $config)) {
+    $result = Invoke-ProcessWithTimeout -FilePath $mise.Source -Arguments @("latest", $pin.Spec) -TimeoutSec 60
+    $latest = ("$($result.StdOut)".Trim() -split "`r?`n")[-1].Trim()
+    if ($result.ExitCode -ne 0 -or -not $latest) {
+      Write-Log -Tag "bootstrap" -Level "WARN" -Message ("  {0,-34} {1,-12} could not read the latest version (mise latest {2}, exit code {3})" -f $pin.Key, $pin.Pin, $pin.Spec, $result.ExitCode)
+    } elseif (-not $pin.Pin) {
+      Write-Log -Tag "bootstrap" -Message ("  {0,-34} {1,-12} empty pin = latest ({2})" -f $pin.Key, "-", $latest)
+    } elseif ($latest -ne $pin.Pin) {
+      $newer++
+      Write-Log -Tag "bootstrap" -Level "WARN" -Message ("  {0,-34} {1,-12} -> {2}" -f $pin.Key, $pin.Pin, $latest)
+    } else {
+      Write-Log -Tag "bootstrap" -Message ("  {0,-34} {1,-12} up to date" -f $pin.Key, $pin.Pin)
+    }
+  }
+  Write-Log -Tag "bootstrap" -Message "$newer pin(s) have a newer release. To bump one, edit it in defaults.properties (or override it in application.properties), then run: pwsh ./main.ps1 -Tool <name>"
+  return
+}
 
 if ($Verify) {
   $scope = $MenuCatalog

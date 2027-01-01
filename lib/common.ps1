@@ -1003,6 +1003,13 @@ function Test-AppConfigComplete {
     if ($shapeError) { $bad += "FOLDER__SHORTCUTS ($shapeError)" }
   }
   # RUST__VERSION / NODE__VERSION are optional version pins.
+  foreach ($key in @($config.Keys | Where-Object { $_ -like "VERSION__*" } | Sort-Object)) {
+    $err = Get-VersionPinError -Value $config[$key]
+    if ($err) { $bad += "$key ($err)" }
+  }
+  foreach ($key in @($layers.Local.Keys | Where-Object { $_ -like "VERSION__*" -and -not $layers.Defaults.ContainsKey($_) })) {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: $key is not a known pin (no such key in defaults.properties) and is ignored - check the spelling."
+  }
   foreach ($key in @("RUST__VERSION", "RUST__TARGETS", "RUST__BUILD_TOOLS", "NODE__VERSION")) {
     $err = Get-ToolVersionError -Key $key -Value ([string]$config[$key])
     if ($err) { $bad += "$key ($err)" }
@@ -1619,7 +1626,9 @@ function Import-ToolCatalog {
         Folder      = if ($raw.Folder) { [string]$raw.Folder } else { [string]$raw.Name }
         Script      = if ($raw.Script) { [string]$raw.Script } else { "install.ps1" }
         Arguments   = if ($raw.Arguments -is [hashtable]) { $raw.Arguments } else { @{} }
-        MiseTools   = if ($declarative) { @($mise | ForEach-Object { ($_ -replace '\[.*$', '') -replace '@[^/]*$', '' }) } else { @($raw.MiseTools | Where-Object { $_ }) }
+        # @(...) around the if: a statement's output is unrolled, which would
+        # turn a one-element array into a bare string ([0] = its first char).
+        MiseTools   = @(if ($declarative) { $mise | ForEach-Object { ($_ -replace '\[.*$', '') -replace '@[^/]*$', '' } } else { $raw.MiseTools | Where-Object { $_ } })
       })
   }
   if ($problems.Count -gt 0) { throw "Invalid tool catalog ${Path}:`n  - $($problems -join "`n  - ")" }
@@ -1636,8 +1645,9 @@ function Test-CatalogPlatform {
   }
 }
 
-# Installs a DECLARATIVE catalog entry: `mise use --global <spec>` for each
-# Mise spec, then its Env vars (Set-UserEnvVar), then its Sync files
+# Installs a DECLARATIVE catalog entry: `mise use --global <spec>@<pin>` for
+# each Mise spec (pin = its VERSION__ key, see Get-VersionPinKey; empty =
+# latest), then its Env vars (Set-UserEnvVar), then its Sync files
 # (Sync-DotLink), then its Note. Idempotent like each of those steps. A
 # platform-specific entry no-ops (with a log line) on the other OS.
 function Install-CatalogTool {
@@ -1648,7 +1658,10 @@ function Install-CatalogTool {
     Write-Log -Tag $Entry.Name -Message "Skipped: $($Entry.Name) is $($Entry.Platform)-only"
     return
   }
-  foreach ($spec in $Entry.Mise) {
+  $config = Get-AppConfig
+  for ($i = 0; $i -lt $Entry.Mise.Count; $i++) {
+    $key = Get-VersionPinKey -Name $Entry.Name -Spec $Entry.Mise[$i] -Index $i
+    $spec = Get-PinnedMiseSpec -Spec $Entry.Mise[$i] -Key $key -Config $config
     Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
   }
   foreach ($name in ($Entry.Env.Keys | Sort-Object)) {
@@ -1682,27 +1695,33 @@ function Get-MiseGlobalTools {
 
 # Installed status of one catalog entry. Pure: mise's data and the command
 # lookup are passed in (fixture-tested). Returns Status (OK | MISSING | SKIP
-# | N/A), Version (mise's installed versions, comma-separated) and Detail.
+# | DRIFT | N/A), Version (mise's installed versions, comma-separated) and
+# Detail.
 #   SKIP    the entry is for the other OS;
 #   MISSING a mise tool it owns is not in mise's global config or not
 #           installed, or its Command is not on PATH;
+#   DRIFT   installed, but not the version pinned in -Pins (mise key ->
+#           version, from the VERSION__ keys): the next install fixes it;
 #   N/A     nothing to check (no Command and no mise tools: fonts, settings);
 #   OK      otherwise. Detail notes a Command found outside mise (another
 #           copy that shadows or replaces mise's).
 # -ResolveCommand gets a command name and returns its path, or $null.
 function Get-ToolStatus {
-  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{}, [Parameter(Mandatory)][scriptblock]$ResolveCommand, [bool]$IsWindowsHost = $IsWindows, [bool]$IsLinuxHost = $IsLinux)
+  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{}, [Parameter(Mandatory)][scriptblock]$ResolveCommand, [hashtable]$Pins = @{}, [bool]$IsWindowsHost = $IsWindows, [bool]$IsLinuxHost = $IsLinux)
   $status = { param($s, $v, $d) [pscustomobject]@{ Name = $Entry.Name; Status = $s; Version = $v; Detail = $d } }
   if (($Entry.Platform -eq "windows" -and -not $IsWindowsHost) -or ($Entry.Platform -eq "linux" -and -not $IsLinuxHost)) {
     return (& $status "SKIP" "" "$($Entry.Platform) only")
   }
-  $versions = @(); $problems = @()
+  $versions = @(); $problems = @(); $drift = @()
   foreach ($key in @($Entry.MiseTools)) {
     $items = @($MiseTools[$key])
     if (-not $MiseTools.ContainsKey($key) -or $items.Count -eq 0) { $problems += "$key not in mise's global config"; continue }
     $installed = @($items | Where-Object { $_.installed })
     if ($installed.Count -eq 0) { $problems += "$key $($items[0].requested_version) not installed"; continue }
-    $versions += @($installed | ForEach-Object { [string]$_.version })
+    $have = @($installed | ForEach-Object { [string]$_.version })
+    $versions += $have
+    $pin = [string]$Pins[$key]
+    if ($pin -and $have -notcontains $pin) { $drift += "$key pinned $pin, installed $($have -join ', ')" }
   }
   $detail = ""
   if ($Entry.Command) {
@@ -1714,6 +1733,7 @@ function Get-ToolStatus {
   }
   $version = ($versions | Select-Object -Unique) -join ", "
   if ($problems.Count -gt 0) { return (& $status "MISSING" $version ($problems -join "; ")) }
+  if ($drift.Count -gt 0) { return (& $status "DRIFT" $version ($drift -join "; ")) }
   return (& $status "OK" $version $detail)
 }
 
@@ -1729,4 +1749,74 @@ function Invoke-MiseReinstall {
       Invoke-ExternalCommand -Exe "mise" -Arguments @("install", "--force", $spec) -Label "mise install --force $spec"
     }
   }
+}
+
+# --- Version pins (VERSION__<TOOL> in defaults.properties / application.properties)
+# The pin key of a catalog entry's mise spec: VERSION__<NAME> for the first
+# spec, VERSION__<NAME>_<LAST SEGMENT> for the others (kubectl's second spec
+# azure-kubelogin -> VERSION__KUBECTL_AZURE_KUBELOGIN). Non-alphanumerics
+# become "_".
+function Get-VersionPinKey {
+  param([Parameter(Mandatory)][string]$Name, [string]$Spec = "", [int]$Index = 0)
+  $base = "VERSION__" + ($Name.ToUpperInvariant() -replace '[^A-Z0-9]', '_')
+  if ($Index -eq 0) { return $base }
+  $segment = (($Spec -replace '\[.*$', '') -split '[:/]')[-1]
+  return "${base}_" + ($segment.ToUpperInvariant() -replace '[^A-Z0-9]', '_')
+}
+
+# $null when a VERSION__ value is empty (= latest) or looks like a version
+# (1.2.3, 26.5.6, 3.8a, 1.151.0.4, latest); else the error text.
+function Get-VersionPinError {
+  param([AllowEmptyString()][string]$Value)
+  $v = ([string]$Value).Trim()
+  if (-not $v) { return $null }
+  if ($v -notmatch '^[0-9A-Za-z][0-9A-Za-z._+-]*$') { return "'$v' must be a version like 1.2.3 (or empty = latest)" }
+  return $null
+}
+
+# "<spec>@<pin>" when $Key has a value in $Config, else the bare spec
+# (mise then takes the latest). mise reads "github:o/r[options]@1.2.3", so
+# the pin goes after any [options] block.
+function Get-PinnedMiseSpec {
+  param([Parameter(Mandatory)][string]$Spec, [Parameter(Mandatory)][string]$Key, [hashtable]$Config)
+  if (-not $Config) { $Config = Get-AppConfig }
+  $pin = ([string]$Config[$Key]).Trim()
+  $err = Get-VersionPinError -Value $pin
+  if ($err) { throw "${Key}: $err" }
+  if (-not $pin) { return $Spec }
+  return "$Spec@$pin"
+}
+
+# mise key -> pinned version for one catalog entry (only pins with a value).
+# Declarative: each Mise spec's VERSION__ key. Scripted: VERSION__<NAME> for
+# its first MiseTools key (rust/node/java use their own keys, not these).
+function Get-EntryPins {
+  param([Parameter(Mandatory)]$Entry, [hashtable]$Config)
+  $pins = @{}
+  if ($Entry.Declarative) {
+    for ($i = 0; $i -lt $Entry.Mise.Count; $i++) {
+      $v = ([string]$Config[(Get-VersionPinKey -Name $Entry.Name -Spec $Entry.Mise[$i] -Index $i)]).Trim()
+      if ($v) { $pins[$Entry.MiseTools[$i]] = $v }
+    }
+  } elseif (@($Entry.MiseTools).Count -gt 0) {
+    $v = ([string]$Config[(Get-VersionPinKey -Name $Entry.Name)]).Trim()
+    if ($v) { $pins[$Entry.MiseTools[0]] = $v }
+  }
+  return $pins
+}
+
+# Every pinned spec of the catalog with its pin key, for -Outdated: a list of
+# { Tool; Key; Spec (no [options], no version); Pin }.
+function Get-CatalogPins {
+  param([Parameter(Mandatory)][object[]]$Catalog, [hashtable]$Config)
+  $out = @()
+  foreach ($entry in $Catalog) {
+    $specs = $entry.Declarative ? @($entry.Mise) : @($entry.MiseTools | Select-Object -First 1)
+    for ($i = 0; $i -lt $specs.Count; $i++) {
+      $key = Get-VersionPinKey -Name $entry.Name -Spec $specs[$i] -Index $i
+      if (-not $Config.ContainsKey($key)) { continue }
+      $out += [pscustomobject]@{ Tool = $entry.Name; Key = $key; Spec = ($specs[$i] -replace '\[.*$', ''); Pin = ([string]$Config[$key]).Trim() }
+    }
+  }
+  return $out
 }

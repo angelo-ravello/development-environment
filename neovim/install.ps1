@@ -5,7 +5,8 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "neovim") -Label "mise use --global neovim"
+$spec = Get-PinnedMiseSpec -Spec "neovim" -Key "VERSION__NEOVIM"   # pinned in defaults.properties
+Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 
 $homeDir = Get-HomeDir
 $xdgConfigHome = $env:XDG_CONFIG_HOME ?? (Join-Path $homeDir ".config")

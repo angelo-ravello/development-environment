@@ -108,6 +108,7 @@ pwsh ./main.ps1                  # dashboard: configuración + estado, después 
 pwsh ./main.ps1 -All             # todo, sin interacción
 pwsh ./main.ps1 -Verify          # estado de cada herramienta; código de salida 1 si falta una
 pwsh ./main.ps1 -Tool fd -Reinstall   # mise la vuelve a descargar y después corre la etapa
+pwsh ./main.ps1 -Outdated        # versiones fijadas (VERSION__*) que tienen una versión más nueva
 pwsh ./main.ps1 -Tool lazysql    # una herramienta (se agregan sus dependencias si faltan)
 pwsh ./main.ps1 -Tool neovim,fonts   # varias herramientas (separadas por comas)
 pwsh ./main.ps1 -List            # muestra las herramientas y sale
@@ -119,12 +120,13 @@ El dashboard muestra primero la configuración que aplica esta ejecución
 `default` u `override`) y después cada herramienta con un número, su estado
 y su versión instalada:
 
-| Estado    | Significado                                                                            |
-| --------- | -------------------------------------------------------------------------------------- |
-| `OK`      | Instalada (mise la tiene y su comando está en el PATH)                                 |
-| `MISSING` | No está en la config global de mise, no está instalada o su comando no está en el PATH |
-| `N/A`     | No hay nada que verificar (fuentes, etapas que solo escriben configuración)            |
-| `SKIP`    | Es para el otro SO                                                                     |
+| Estado    | Significado                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------- |
+| `OK`      | Instalada (mise la tiene y su comando está en el PATH)                                          |
+| `MISSING` | No está en la config global de mise, no está instalada o su comando no está en el PATH          |
+| `DRIFT`   | Instalada, pero no en la versión fijada en `VERSION__<TOOL>`: la próxima instalación lo corrige |
+| `N/A`     | No hay nada que verificar (fuentes, etapas que solo escriben configuración)                     |
+| `SKIP`    | Es para el otro SO                                                                              |
 
 Una línea `-> <command> resolves to ..., not mise's` debajo de una
 herramienta significa que otra copia (winget, scoop, una instalación manual)
@@ -203,6 +205,20 @@ vienen de dos archivos en la raíz del repo, leídos como capas:
 - `main.ps1` se niega a ejecutarse hasta que la configuración efectiva esté
   completa (así un archivo editado a mano no se salta las verificaciones);
   ahí las claves del otro SO solo producen una advertencia.
+
+**Las versiones de las herramientas también están fijadas.** Cada
+herramienta que instala mise tiene una clave `VERSION__<TOOL>` en
+`defaults.properties` (`VERSION__FD=10.5.2`,
+`VERSION__KUBECTL_AZURE_KUBELOGIN=0.2.23`; el nombre es el del catálogo con
+`-` como `_`), así que todas las máquinas instalan las mismas versiones
+probadas (`mise use --global fd@10.5.2`). Sobrescribe una por máquina en
+`application.properties`; un valor vacío significa "la última al momento
+de instalar". Rust, Node y Java conservan sus propias claves
+(`RUST__VERSION`, `NODE__VERSION`, `JAVA__VERSIONS`).
+`pwsh ./main.ps1 -Outdated` lista las versiones fijadas que tienen una
+versión más nueva (solo lectura); `-Verify` reporta como `DRIFT` una
+herramienta instalada en otra versión. Las herramientas que instalas tú con
+`mise use -g` no se tocan.
 
 Ver "Dónde quedan descargas e instalaciones, y tu identidad de git" más
 abajo.

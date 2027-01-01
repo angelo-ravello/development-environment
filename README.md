@@ -105,6 +105,7 @@ pwsh ./main.ps1                  # dashboard: configuration + status, then an ac
 pwsh ./main.ps1 -All             # everything, non-interactive
 pwsh ./main.ps1 -Verify          # status of every tool; exit code 1 if one is MISSING
 pwsh ./main.ps1 -Tool fd -Reinstall   # mise re-downloads it, then the stage runs
+pwsh ./main.ps1 -Outdated        # pins (VERSION__*) that have a newer release
 pwsh ./main.ps1 -Tool lazysql    # one tool (dependencies are added if missing)
 pwsh ./main.ps1 -Tool neovim,fonts   # several tools (comma-separated)
 pwsh ./main.ps1 -List            # print the tools and exit
@@ -116,12 +117,13 @@ from `defaults.properties` with your overrides, each marked `default` or
 `override`), then every tool with a number, its status and its installed
 version:
 
-| Status    | Meaning                                                                   |
-| --------- | ------------------------------------------------------------------------- |
-| `OK`      | Installed (mise has it, and its command is on PATH)                       |
-| `MISSING` | Not in mise's global config, not installed, or its command is not on PATH |
-| `N/A`     | Nothing to check (fonts, settings-only stages)                            |
-| `SKIP`    | For the other OS                                                          |
+| Status    | Meaning                                                                               |
+| --------- | ------------------------------------------------------------------------------------- |
+| `OK`      | Installed (mise has it, and its command is on PATH)                                   |
+| `MISSING` | Not in mise's global config, not installed, or its command is not on PATH             |
+| `DRIFT`   | Installed, but not the version pinned in `VERSION__<TOOL>`: the next install fixes it |
+| `N/A`     | Nothing to check (fonts, settings-only stages)                                        |
+| `SKIP`    | For the other OS                                                                      |
 
 A line `-> <command> resolves to ..., not mise's` under a tool means another
 copy (winget, scoop, a manual install) comes first on PATH. Then pick one
@@ -192,6 +194,17 @@ tool version pins come from two files at the repo root, read as layers:
 - `main.ps1` refuses to run until the effective configuration is complete
   (so a hand-edited file can't skip the checks); other-OS keys only produce
   a warning there.
+
+**Tool versions are pinned too.** Every mise-installed tool has a
+`VERSION__<TOOL>` key in `defaults.properties` (`VERSION__FD=10.5.2`,
+`VERSION__KUBECTL_AZURE_KUBELOGIN=0.2.23`; the name is the catalog name with
+`-` as `_`), so every machine installs the same, tested versions (`mise use
+--global fd@10.5.2`). Override one per machine in `application.properties`;
+an empty value means "latest at install time". Rust, Node and Java keep
+their own keys (`RUST__VERSION`, `NODE__VERSION`, `JAVA__VERSIONS`).
+`pwsh ./main.ps1 -Outdated` lists the pins that have a newer release
+(read-only); `-Verify` reports a tool installed at another version as
+`DRIFT`. Tools you install yourself with `mise use -g` are untouched.
 
 See "Where downloads and installs land" below.
 

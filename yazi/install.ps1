@@ -10,7 +10,8 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "yazi") -Label "mise use --global yazi"
+$spec = Get-PinnedMiseSpec -Spec "yazi" -Key "VERSION__YAZI"   # pinned in defaults.properties
+Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 
 # yazi's built-in zoxide plugin ("Z" / "g z": jump to a recently visited
 # directory) needs zoxide and fzf on PATH. Both are installed by their own

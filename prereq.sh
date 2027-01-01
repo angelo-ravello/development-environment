@@ -96,6 +96,13 @@ REQUIRED_KEYS="$PATH_KEYS GIT__NAME GIT__EMAIL GIT__SSL_VERIFY JAVA__VERSIONS JA
 # RUST__TARGETS optional extra rustup targets (comma-separated, empty = none);
 # RUST__BUILD_TOOLS auto | msvc | gnu (empty = auto; only Windows acts on it).
 OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION RUST__TARGETS RUST__BUILD_TOOLS NODE__VERSION FOLDER__SHORTCUTS"
+# Tool version pins (VERSION__<TOOL>): every one defaults.properties has, in
+# its order - optional (empty = latest), validated, kept when saving, but not
+# asked by "e" (edit them in application.properties by hand).
+VERSION_KEYS=""
+[ -f "$DEFAULTS_FILE" ] && VERSION_KEYS="$( { grep -oE '^[[:space:]]*VERSION__[A-Za-z0-9_]+[[:space:]]*=' "$DEFAULTS_FILE" || true; } | tr -d ' \t\r=' | awk '!seen[$0]++' | paste -sd' ' -)"
+EDIT_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
+OPTIONAL_KEYS="$OPTIONAL_KEYS $VERSION_KEYS"
 ALL_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
 
 tool_version_error() {
@@ -105,6 +112,7 @@ tool_version_error() {
   case "$1" in
     RUST__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Rust version like 1.101.0, or empty" "$2" ;;
     NODE__VERSION) printf '%s' "$2" | grep -qE '^[1-9][0-9]{0,2}$' || printf "'%s' must be a Node major version like 26, or empty" "$2" ;;
+    VERSION__*) printf '%s' "$2" | grep -qE '^[0-9A-Za-z][0-9A-Za-z._+-]*$' || printf "'%s' must be a version like 1.2.3, or empty (= latest)" "$2" ;;
     RUST__BUILD_TOOLS) printf '%s' "$2" | grep -qiE '^(auto|msvc|gnu)$' || printf "'%s' must be auto, msvc or gnu, or empty (= auto)" "$2" ;;
     RUST__TARGETS) printf '%s' "$2" | grep -qE '^[a-z0-9_.-]+([[:space:]]*,[[:space:]]*[a-z0-9_.-]+)*$' || printf "'%s' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" "$2" ;;
   esac
@@ -269,9 +277,11 @@ ask_setting() {
         msg="$(local_paths_error "$key" "$ANSWER")"
         if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
         return 0 ;;
-      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION)
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|VERSION__*)
         # Optional: Enter = the shown default (empty when none), "-" clears it.
-        if [ "$key" = RUST__BUILD_TOOLS ]; then
+        if [ "${key#VERSION__}" != "$key" ]; then
+          ask "$key (optional: exact version to pin, e.g. 1.2.3; empty = latest; Enter = keep, - clears)" "$default"
+        elif [ "$key" = RUST__BUILD_TOOLS ]; then
           ask "RUST__BUILD_TOOLS (optional: auto, msvc or gnu - only used on Windows; empty = auto; Enter = keep, - clears)" "$default"
         elif [ "$key" = RUST__TARGETS ]; then
           ask "RUST__TARGETS (optional: extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none; Enter = keep, - clears)" "$default"
@@ -400,7 +410,7 @@ default_for() {
   local key="$1" value
   value="$(get_config_value "$key")"
   case "$key" in
-    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION) ;;   # optional: as is
+    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|VERSION__*) ;;   # optional: as is
     GIT__NAME)  [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.name 2>/dev/null || true)" ;;
     GIT__EMAIL) [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.email 2>/dev/null || true)" ;;
     GIT__SSL_VERIFY)
@@ -429,7 +439,7 @@ invalid_keys() {
     value="$(get_config_value "$key")"
     case "$key" in
       FOLDER__SHORTCUTS) [ -n "$(shortcuts_error "$value")" ] && out="$out $key" ;;
-      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|VERSION__*) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
       *) [ -n "$(local_paths_error "$key" "$value")" ] && out="$out $key" ;;
     esac
   done
@@ -496,7 +506,7 @@ if [ "$INTERACTIVE" = 1 ]; then
     for key in $ALL_KEYS; do
       shown="$(get_config_value "$key")"
       case " $PATH_KEYS " in *" $key "*) shown="$(resolve_configured_path "$key" "$shown")" ;; esac
-      printf '  %-24s %-9s %s\n' "$key" "$(value_source "$key")" "$shown" >&2
+      printf '  %-33s %-9s %s\n' "$key" "$(value_source "$key")" "$shown" >&2
     done
     CHOICE=""
     while [ -z "$CHOICE" ]; do
@@ -524,7 +534,7 @@ if [ "$INTERACTIVE" = 1 ]; then
       exit 1
     fi
     # shellcheck disable=SC2086
-    ask_and_store $ALL_KEYS
+    ask_and_store $EDIT_KEYS
     log "Saved $CONFIG_FILE."
   done
 else

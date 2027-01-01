@@ -128,11 +128,23 @@ function Get-ToolVersionError {
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
   if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  if ($Key -like "VERSION__*" -and $v -notmatch '^[0-9A-Za-z][0-9A-Za-z._+-]*$') { return "'$v' must be a version like 1.2.3, or empty (= latest)" }
   if ($Key -eq "RUST__BUILD_TOOLS" -and $v -notmatch '^(?i:auto|msvc|gnu)$') { return "'$v' must be auto, msvc or gnu, or empty (= auto)" }
   if ($Key -eq "RUST__TARGETS" -and $v -notmatch '^[a-z0-9_.-]+(\s*,\s*[a-z0-9_.-]+)*$') { return "'$v' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" }
   return $null
 }
+# Tool version pins (VERSION__<TOOL>): every one defaults.properties has, in
+# its order - optional (empty = latest), validated, kept when saving, but not
+# asked by "e" (edit them in application.properties by hand).
+$VersionKeys = @()
+$defaultsFileForKeys = Join-Path $PSScriptRoot "defaults.properties"
+if (Test-Path -LiteralPath $defaultsFileForKeys) {
+  $VersionKeys = @(Get-Content -LiteralPath $defaultsFileForKeys | ForEach-Object { if ($_ -match '^\s*(VERSION__[A-Za-z0-9_]+)\s*=') { $Matches[1] } } | Select-Object -Unique)
+}
+$OptionalKeys = $OptionalKeys + $VersionKeys
+$ToolPinKeys = $ToolPinKeys + $VersionKeys
 $KnownKeys = $RequiredKeys + $OptionalKeys
+$EditKeys = @($KnownKeys | Where-Object { $VersionKeys -notcontains $_ })
 
 # Parses a JAVA__VERSIONS value ("8, 11,17") into a sorted, de-duplicated
 # int[]; $null when empty or when any entry is not a positive integer.
@@ -265,6 +277,7 @@ function Read-ConfigSettings {
       $what = switch ($key) {
         "RUST__VERSION" { "exact Rust version to pin, e.g. 1.101.0; empty = latest" }
         "RUST__TARGETS" { "extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none" }
+        { $_ -like "VERSION__*" } { "exact version to pin, e.g. 1.2.3; empty = latest" }
         "RUST__BUILD_TOOLS" { "auto, msvc or gnu: MSVC when installed or when you are an administrator (auto), else GNU + WinLibs GCC; empty = auto" }
         default { "Node major version to pin, e.g. 26; empty = current LTS" }
       }
@@ -520,7 +533,7 @@ if ($interactive) {
     foreach ($key in $KnownKeys) {
       $shown = $eff[$key]
       if ($PathKeys -contains $key) { $shown = Resolve-ConfiguredPathWindows -Value $eff[$key] -HomeDir $env:USERPROFILE -KeyName $key }
-      Write-Host "  $($key.PadRight(24)) $((Get-ValueSource -Local $cfg -Key $key).PadRight(9)) $shown"
+      Write-Host "  $($key.PadRight(33)) $((Get-ValueSource -Local $cfg -Key $key).PadRight(9)) $shown"
     }
     $choice = $null
     while (-not $choice) {
@@ -544,7 +557,7 @@ if ($interactive) {
       Write-Log -Level WARN "Aborted by user: nothing was installed and $configPath was left untouched. Edit it and re-run prereq.ps1."
       exit 1
     }
-    $answers = Read-ConfigSettings -Keys $KnownKeys -Defaults (Get-PromptDefaults -Config $cfg)
+    $answers = Read-ConfigSettings -Keys $EditKeys -Defaults (Get-PromptDefaults -Config $cfg)
     Save-ConfigValues -Path $configPath -Config $cfg -Answers $answers
     Write-Log "Saved $configPath."
   }
