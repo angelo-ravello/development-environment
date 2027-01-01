@@ -8,7 +8,7 @@ Conventions:
 
 - **(managed)** = Group Policy / Intune can override or lock it on a corporate machine. If a toggle is greyed out or reverts after a reboot, that is policy, not a bug: ask IT instead of fighting it.
 - Settings paths are for Windows 11 24H2/25H2. Microsoft moves pages between releases; use the Settings search box if a path is off.
-- Machine-wide changes (Dev Drive, Defender exclusions, long paths, hibernation, services, Developer Mode, sudo) need admin and are deliberately out of scope.
+- Machine-wide changes (Dev Drive, Defender exclusions, long paths, hibernation, services, Developer Mode, sudo) need admin and are deliberately out of scope. The one exception is [turning off the winget command line](#script-disable-wingetps1), which the user asked for: a single policy value, written through a UAC prompt.
 
 ## Guides
 
@@ -88,6 +88,18 @@ Widgets is not in the script: Windows blocks non-elevated writes to its registry
 
 Settings inside Edge and Teams (efficiency mode, the Teams side chat, sleeping tabs) are not scriptable without admin: see "What a script can do" in [Edge](edge/README.md#5-what-a-script-can-do) and [Teams](teams/README.md#5-what-a-script-can-do). Edge's and OneDrive's sign-in entries are normal `Run` entries, so `-DisableStartup` handles them; new Teams uses a startup task, which it does not handle: turn that one off by hand.
 
+## Script: `disable-winget.ps1`
+
+Turns off the winget command line for every user of this PC: the machine policy "Enable Windows Package Manager command line interfaces" = Disabled (`HKLM\SOFTWARE\Policies\Microsoft\Windows\AppInstaller`, `EnableWindowsPackageManagerCommandLineInterfaces = 0`, from Microsoft's `DesktopAppInstaller.admx`). After it, `winget` in any shell answers "This operation is disabled by Group Policy", and so do the WinGet PowerShell cmdlets. The Microsoft Store, `.exe`/`.msi` installers, `.msix` double-click and mise keep working: other policies govern them.
+
+It is the only script in `windows/` that needs admin: the write runs in an elevated `reg.exe`, so Windows shows a UAC prompt (declining it changes nothing). The previous value is backed up to `BACKUP_DIR` only after the change took. Not a `main.ps1` stage: run it by hand. A corporate GPO/Intune policy can overwrite the value on its next refresh.
+
+| Command                                                | What it does                             |
+| ------------------------------------------------------ | ---------------------------------------- |
+| `pwsh windows/disable-winget.ps1 -WhatIf`              | Preview, change nothing                  |
+| `pwsh windows/disable-winget.ps1`                      | Apply (UAC prompt)                       |
+| `pwsh windows/disable-winget.ps1 -Restore <file>.json` | Put back the previous value (UAC prompt) |
+
 ## Do not do
 
 - **Do not run "debloat" or "tweak" scripts** that mass-remove apps, edit dozens of registry keys or block telemetry hosts. They break Windows Update, Store or Defender and are often reverted by updates.
@@ -122,4 +134,5 @@ From search results only (secondary):
 - https://support.microsoft.com/en-us/office/change-settings-in-teams-b506e8f1-1a96-4cf1-8c6b-b6ed4f424bc7 (Teams Efficiency mode: Settings > General)
 - https://github.com/plinklabs/Anchor/issues/405 (standard users get read-only access to `HKCU\Software\Policies`)
 - https://jpassing.com/2021/08/09/using-registry-based-group-policies-in-applications/ (same: the Policies key is not writable without admin)
+- https://github.com/microsoft/winget-cli/blob/master/doc/admx/DesktopAppInstaller.admx (the winget policies, `EnableWindowsPackageManagerCommandLineInterfaces`)
 - Local checks on Windows 11 10.0.26300, non-elevated: registry values, write access to every key `optimize.ps1` touches.

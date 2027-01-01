@@ -8,7 +8,7 @@ Convenciones:
 
 - **(managed)** = Directiva de grupo / Intune puede sobrescribirlo o bloquearlo en un equipo corporativo. Si un interruptor está en gris o vuelve a su valor después de reiniciar, es una directiva, no una falla: pregunta a IT en lugar de pelearte con él.
 - Las rutas de Configuración son para Windows 11 24H2/25H2 (los nombres de los menús se dejan en inglés, como en la interfaz en inglés). Microsoft mueve las páginas entre versiones; usa el buscador de Configuración si una ruta no coincide.
-- Los cambios para toda la máquina (Dev Drive, exclusiones de Defender, rutas largas, hibernación, servicios, Modo de desarrollador, sudo) necesitan admin y quedan fuera de alcance a propósito.
+- Los cambios para toda la máquina (Dev Drive, exclusiones de Defender, rutas largas, hibernación, servicios, Modo de desarrollador, sudo) necesitan admin y quedan fuera de alcance a propósito. La única excepción es [apagar la línea de comandos de winget](#script-disable-wingetps1), a pedido del usuario: un solo valor de directiva, escrito a través de un aviso de UAC.
 
 ## Guías
 
@@ -88,6 +88,18 @@ Widgets no está en el script: Windows bloquea las escrituras sin elevar en su v
 
 Los ajustes dentro de Edge y Teams (modo de eficiencia, el chat lateral de Teams, pestañas suspendidas) no se pueden poner con un script sin admin: ver "Qué puede hacer un script" en [Edge](edge/README.es.md#5-qué-puede-hacer-un-script) y [Teams](teams/README.es.md#5-qué-puede-hacer-un-script). Las entradas de inicio de Edge y OneDrive son entradas `Run` normales, así que `-DisableStartup` las maneja; el Teams nuevo usa una tarea de inicio, que no maneja: desactívala a mano.
 
+## Script: `disable-winget.ps1`
+
+Apaga la línea de comandos de winget para todos los usuarios de esta PC: la directiva de máquina "Enable Windows Package Manager command line interfaces" = Disabled (`HKLM\SOFTWARE\Policies\Microsoft\Windows\AppInstaller`, `EnableWindowsPackageManagerCommandLineInterfaces = 0`, del `DesktopAppInstaller.admx` de Microsoft). Después, `winget` en cualquier shell responde "This operation is disabled by Group Policy", y lo mismo los cmdlets de WinGet para PowerShell. La Microsoft Store, los instaladores `.exe`/`.msi`, el doble clic en un `.msix` y mise siguen funcionando: los gobiernan otras directivas.
+
+Es el único script de `windows/` que necesita admin: la escritura corre en un `reg.exe` elevado, así que Windows muestra un aviso de UAC (rechazarlo no cambia nada). El valor anterior se respalda en `BACKUP_DIR` solo después de que el cambio se aplicó. No es una etapa de `main.ps1`: ejecútalo a mano. Una directiva corporativa (GPO/Intune) puede sobrescribir el valor en su siguiente actualización.
+
+| Comando                                                | Qué hace                                         |
+| ------------------------------------------------------ | ------------------------------------------------ |
+| `pwsh windows/disable-winget.ps1 -WhatIf`              | Vista previa, no cambia nada                     |
+| `pwsh windows/disable-winget.ps1`                      | Aplica (aviso de UAC)                            |
+| `pwsh windows/disable-winget.ps1 -Restore <file>.json` | Vuelve a poner el valor anterior (aviso de UAC)  |
+
 ## Qué no hacer
 
 - **No ejecutes scripts de "debloat" o "tweak"** que quitan apps en masa, editan decenas de claves de registro o bloquean los hosts de telemetría. Rompen Windows Update, la Store o Defender, y las actualizaciones suelen revertirlos.
@@ -122,4 +134,5 @@ Solo desde resultados de búsqueda (secundarias):
 - https://support.microsoft.com/en-us/office/change-settings-in-teams-b506e8f1-1a96-4cf1-8c6b-b6ed4f424bc7 (Teams Efficiency mode: Settings > General)
 - https://github.com/plinklabs/Anchor/issues/405 (los usuarios estándar tienen acceso de solo lectura a `HKCU\Software\Policies`)
 - https://jpassing.com/2021/08/09/using-registry-based-group-policies-in-applications/ (lo mismo: la clave Policies no se puede escribir sin admin)
+- https://github.com/microsoft/winget-cli/blob/master/doc/admx/DesktopAppInstaller.admx (las directivas de winget, `EnableWindowsPackageManagerCommandLineInterfaces`)
 - Verificaciones locales en Windows 11 10.0.26300, sin elevar: valores de registro, acceso de escritura a cada clave que toca `optimize.ps1`.
