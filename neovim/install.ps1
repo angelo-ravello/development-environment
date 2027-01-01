@@ -5,7 +5,7 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-$spec = Get-PinnedMiseSpec -Spec "neovim" -Key "VERSION__NEOVIM"   # pinned in defaults.properties
+$spec = Get-PinnedMiseSpec -Spec "neovim" -Key "NEOVIM__VERSION"   # pinned in defaults.properties
 Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 
 $homeDir = Get-HomeDir

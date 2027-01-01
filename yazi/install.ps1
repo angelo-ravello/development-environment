@@ -10,7 +10,7 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-$spec = Get-PinnedMiseSpec -Spec "yazi" -Key "VERSION__YAZI"   # pinned in defaults.properties
+$spec = Get-PinnedMiseSpec -Spec "yazi" -Key "YAZI__VERSION"   # pinned in defaults.properties
 Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 
 # yazi's built-in zoxide plugin ("Z" / "g z": jump to a recently visited

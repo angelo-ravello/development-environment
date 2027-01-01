@@ -33,7 +33,7 @@ $ErrorActionPreference = "Stop"
 #   - local mode:  every mise-installed (non-local-*) version is "superseded";
 #                  every local-* link except local-<LocalVersion> is "stale-link".
 #   - default mode: all but the kept version are "old" - $Keep (the
-#                  VERSION__MAVEN pin) when given, else the newest non-local
+#                  MAVEN__VERSION pin) when given, else the newest non-local
 #                  one; every local-* link is "stale-link" (the path left
 #                  MAVEN__LOCAL_PATH).
 function Get-MavenUninstallPlan {
@@ -77,9 +77,9 @@ if ($localInfo) {
   Set-MiseLink -Tool "maven" -Version $wanted -Path $localInfo.Path -Tag "maven" | Out-Null
   Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "maven@$wanted") -Label "mise use --global maven@$wanted"
 } else {
-  # VERSION__MAVEN (defaults.properties) pins it; empty = latest.
-  $pin = ([string](Get-AppConfig)["VERSION__MAVEN"]).Trim()
-  $spec = Get-PinnedMiseSpec -Spec "maven" -Key "VERSION__MAVEN"
+  # MAVEN__VERSION (defaults.properties) pins it; empty = latest.
+  $pin = ([string](Get-AppConfig)["MAVEN__VERSION"]).Trim()
+  $spec = Get-PinnedMiseSpec -Spec "maven" -Key "MAVEN__VERSION"
   if ($spec -eq "maven") { $spec = "maven@latest" }
   Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 }
@@ -90,7 +90,7 @@ $plan = @(Get-MavenUninstallPlan -Installed $installed -LocalVersion ($localInfo
 if (-not $localInfo) {
   if ($pin) {
     $wanted = $pin
-    Write-Log -Tag "maven" -Message "Keeping the pinned Maven (VERSION__MAVEN): $wanted"
+    Write-Log -Tag "maven" -Message "Keeping the pinned Maven (MAVEN__VERSION): $wanted"
   } else {
     $wanted = [string](@($installed | Where-Object { $_.version -notlike "local-*" } |
         Sort-Object -Property { Get-VersionSortKey ([string]$_.version) } -Descending | Select-Object -First 1).version)

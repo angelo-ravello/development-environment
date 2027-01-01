@@ -11,9 +11,12 @@ $ErrorActionPreference = "Stop"
 
 $homeDir = Get-HomeDir
 
-$pin = Get-Pin -Name "Mise"
+# MISE__VERSION (defaults.properties / application.properties). Unlisted in
+# pins.psd1 is fine for self-update and mise.run, which verify the release
+# themselves; the Windows zip download below needs a listed version.
+$pin = Get-Pin -Name "Mise" -AllowUnlisted
 
-# Moves an existing mise to the pinned version (pins.psd1 Mise.Version) with
+# Moves an existing mise to the pinned version (MISE__VERSION) with
 # its own `mise self-update <version>` (vendor method, both OSes; verifies
 # the release signature). Nothing runs when it already reports that
 # version. Runs as a guarded process like git/install.ps1's self-extractor:
@@ -56,7 +59,7 @@ if ($IsWindows) {
     Update-Mise -Exe $exe -Version $pin.Version
   } else {
     Write-Log -Tag "mise" -Message "Not found under $installSubDir - installing the pinned portable zip for Windows"
-    Install-PinnedZip -Pin $pin -DestDir $installSubDir -DownloadsDir $paths.DownloadsDir -TimeoutSec 300 -Tag "mise"
+    Install-PinnedZip -Pin (Get-Pin -Name "Mise") -DestDir $installSubDir -DownloadsDir $paths.DownloadsDir -TimeoutSec 300 -Tag "mise"
     # The zip nests the binary (e.g. mise/bin/mise.exe) - find it rather
     # than assuming the exact layout, in case that ever changes.
     $found = Get-ChildItem -Path $installSubDir -Recurse -Filter $miseBinName | Select-Object -First 1

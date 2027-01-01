@@ -2,5 +2,5 @@
 Thumbs.db
 *.log
 
-# per-machine configuration and git identity (created from application.properties.sample)
+# per-machine configuration and git identity (written by prereq; every key: application-sample.properties)
 application.properties

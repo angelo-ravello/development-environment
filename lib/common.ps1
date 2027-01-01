@@ -717,18 +717,42 @@ function Install-MsvcBuildTools {
   Write-Log -Tag "rust" -Message "MSVC build tools installed"
 }
 
-# Reads one entry of pins.psd1 (repo root): Version, Url, Sha256.
+# One entry of pins.psd1 (repo root) at the version its Key selects in the
+# effective config (defaults.properties + application.properties; empty =
+# the newest version listed). Returns Name, Key, Platform, Version, Url,
+# Sha256. Throws when the version is not listed (no known hash), unless
+# -AllowUnlisted (mise's self-update verifies signatures itself): then Url
+# and Sha256 are $null. -Config / -Path are for tests.
 function Get-Pin {
-  param([Parameter(Mandatory)][string]$Name, [string]$Path)
+  param([Parameter(Mandatory)][string]$Name, [hashtable]$Config, [string]$Path, [switch]$AllowUnlisted)
   if (-not $Path) { $Path = Join-Path (Split-Path -Parent $PSScriptRoot) "pins.psd1" }
   $pins = Import-PowerShellDataFile -LiteralPath $Path
   if (-not $pins.ContainsKey($Name)) { throw "pins.psd1 has no '$Name' entry" }
-  $pin = $pins[$Name]
-  foreach ($field in @("Version", "Url", "Sha256")) { if (-not $pin[$field]) { throw "pins.psd1 '$Name' has no $field" } }
-  if ($pin.Sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw "pins.psd1 '$Name' Sha256 is not a SHA-256 hex string" }
-  $platform = if ($pin.Platform) { [string]$pin.Platform } else { "all" }
+  $entry = $pins[$Name]
+  if (-not $entry.Key) { throw "pins.psd1 '$Name' has no Key (its <TOOL>__VERSION key in defaults.properties)" }
+  if ($entry.Versions -isnot [hashtable] -or $entry.Versions.Count -eq 0) { throw "pins.psd1 '$Name' lists no Versions" }
+  $platform = if ($entry.Platform) { [string]$entry.Platform } else { "all" }
   if (@("all", "windows", "linux") -notcontains $platform) { throw "pins.psd1 '$Name' has Platform '$platform' (expected all, windows or linux)" }
-  return [pscustomobject]@{ Name = $Name; Version = [string]$pin.Version; Url = [string]$pin.Url; Sha256 = ([string]$pin.Sha256).ToLowerInvariant(); Platform = $platform }
+  foreach ($v in $entry.Versions.Keys) {
+    $item = $entry.Versions[$v]
+    if (-not $item.Url -or -not $item.Sha256) { throw "pins.psd1 '$Name' version $v needs Url and Sha256" }
+    if ($item.Sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw "pins.psd1 '$Name' version $v Sha256 is not a SHA-256 hex string" }
+  }
+  if (-not $Config) { $Config = Get-AppConfig }
+  $key = [string]$entry.Key
+  $version = ([string]$Config[$key]).Trim()
+  $err = Get-VersionPinError -Value $version
+  if ($err) { throw "${key}: $err" }
+  if (-not $version) { $version = @($entry.Versions.Keys | Sort-Object { Get-VersionSortKey $_ })[-1] }
+  $item = $entry.Versions[$version]
+  if (-not $item -and -not $AllowUnlisted) {
+    throw "$key=$version has no verified download in pins.psd1 (listed for ${Name}: $(@($entry.Versions.Keys) -join ', ')). Add that version's Url and Sha256 there, or set $key to a listed version"
+  }
+  return [pscustomobject]@{
+    Name = $Name; Key = $key; Platform = $platform; Version = $version
+    Url = $item ? [string]$item.Url : $null
+    Sha256 = $item ? ([string]$item.Sha256).ToLowerInvariant() : $null
+  }
 }
 
 # The version a pins.psd1 entry compares against, taken from a tool's
@@ -1034,13 +1058,39 @@ function Test-AppConfigComplete {
     $shapeError = Get-ShortcutPathShapeError -Path $p
     if ($shapeError) { $bad += "FOLDER__SHORTCUTS ($shapeError)" }
   }
-  # RUST__VERSION / NODE__VERSION are optional version pins.
-  foreach ($key in @($config.Keys | Where-Object { $_ -like "VERSION__*" } | Sort-Object)) {
+  # <TOOL>__VERSION pins are optional (empty = latest); RUST__VERSION /
+  # NODE__VERSION are checked below with their own rules.
+  foreach ($key in @($config.Keys | Where-Object { Test-VersionPinKey -Key $_ } | Sort-Object)) {
     $err = Get-VersionPinError -Value $config[$key]
     if ($err) { $bad += "$key ($err)" }
   }
-  foreach ($key in @($layers.Local.Keys | Where-Object { $_ -like "VERSION__*" -and -not $layers.Defaults.ContainsKey($_) })) {
+  # The pins.psd1 downloads that apply to this OS: their <TOOL>__VERSION key must
+  # name a version listed there (with its hash), checked now rather than
+  # half-way through a run. SelfUpdates entries (mise) accept any version.
+  $pinsPath = Join-Path (Split-Path -Parent $PSScriptRoot) "pins.psd1"
+  if (Test-Path -LiteralPath $pinsPath) {
+    $pinData = Import-PowerShellDataFile -LiteralPath $pinsPath
+    foreach ($name in @($pinData.Keys | Sort-Object)) {
+      $platform = [string]$pinData[$name].Platform
+      if ($pinData[$name].SelfUpdates -or ($platform -eq "windows" -and -not $IsWindows) -or ($platform -eq "linux" -and -not $IsLinux)) { continue }
+      try { $null = Get-Pin -Name $name -Config $config -Path $pinsPath } catch { $bad += "$($pinData[$name].Key) ($($_.Exception.Message))" }
+    }
+  }
+  foreach ($key in @($layers.Local.Keys | Where-Object { (Test-VersionPinKey -Key $_) -and -not $layers.Defaults.ContainsKey($_) })) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: $key is not a known pin (no such key in defaults.properties) and is ignored - check the spelling."
+  }
+  foreach ($key in @($layers.Local.Keys | Where-Object { $_ -clike "VERSION__*" })) {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: $key is ignored - pins are now named <TOOL>__VERSION (e.g. VERSION__FD -> FD__VERSION, see defaults.properties). Rename it, or re-run prereq to rewrite the file."
+  }
+  # application-sample.properties must list exactly the keys of defaults.properties.
+  $samplePath = Join-Path (Split-Path -Parent $PSScriptRoot) "application-sample.properties"
+  if (Test-Path -LiteralPath $samplePath) {
+    $sampleKeys = @(Get-Content -LiteralPath $samplePath | ForEach-Object { if ($_ -match '^\s*#?\s*([A-Z0-9_]+__[A-Z0-9_]+)\s*=') { $Matches[1] } } | Sort-Object -Unique)
+    $missing = @($layers.Defaults.Keys | Where-Object { $sampleKeys -notcontains $_ } | Sort-Object)
+    $extra = @($sampleKeys | Where-Object { -not $layers.Defaults.ContainsKey($_) })
+    if ($missing.Count -or $extra.Count) {
+      Write-Log -Tag "bootstrap" -Level "WARN" -Message "application-sample.properties is out of sync with defaults.properties (missing: $($missing -join ', '); not in defaults: $($extra -join ', '))."
+    }
   }
   foreach ($key in @("RUST__VERSION", "RUST__TARGETS", "RUST__BUILD_TOOLS", "NODE__VERSION")) {
     $err = Get-ToolVersionError -Key $key -Value ([string]$config[$key])
@@ -1608,7 +1658,7 @@ function Test-CatalogPlatform {
 }
 
 # Installs a DECLARATIVE catalog entry: `mise use --global <spec>@<pin>` for
-# each Mise spec (pin = its VERSION__ key, see Get-VersionPinKey; empty =
+# each Mise spec (pin = its <TOOL>__VERSION key, see Get-VersionPinKey; empty =
 # latest), then its Env vars (Set-UserEnvVar), then its Sync files
 # (Sync-DotLink), then its Note. Idempotent like each of those steps. A
 # platform-specific entry no-ops (with a log line) on the other OS.
@@ -1663,7 +1713,7 @@ function Get-MiseGlobalTools {
 #   MISSING a mise tool it owns is not in mise's global config or not
 #           installed, or its Command is not on PATH;
 #   DRIFT   installed, but not the version pinned in -Pins (mise key ->
-#           version, from the VERSION__ keys), or - for an entry with a
+#           version, from the <TOOL>__VERSION keys), or - for an entry with a
 #           Pin (pins.psd1: git, mise) - its Command reports another
 #           version than -PinnedVersion: the next install fixes it (git:
 #           only this repo's PortableGit, see git/install.ps1);
@@ -1674,7 +1724,7 @@ function Get-MiseGlobalTools {
 # -CommandVersion gets that path and returns its version (ConvertTo-PinVersion
 # of its `--version`), or $null; only called for an entry with a Pin.
 function Get-ToolStatus {
-  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{}, [Parameter(Mandatory)][scriptblock]$ResolveCommand, [hashtable]$Pins = @{}, [string]$PinnedVersion, [scriptblock]$CommandVersion, [bool]$IsWindowsHost = $IsWindows, [bool]$IsLinuxHost = $IsLinux)
+  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{}, [Parameter(Mandatory)][scriptblock]$ResolveCommand, [hashtable]$Pins = @{}, [string]$PinnedVersion, [string]$PinKey, [scriptblock]$CommandVersion, [bool]$IsWindowsHost = $IsWindows, [bool]$IsLinuxHost = $IsLinux)
   $status = { param($s, $v, $d) [pscustomobject]@{ Name = $Entry.Name; Status = $s; Version = $v; Detail = $d } }
   if (($Entry.Platform -eq "windows" -and -not $IsWindowsHost) -or ($Entry.Platform -eq "linux" -and -not $IsLinuxHost)) {
     return (& $status "SKIP" "" "$($Entry.Platform) only")
@@ -1698,7 +1748,8 @@ function Get-ToolStatus {
     if ($path -and $Entry.Pin -and $PinnedVersion -and $CommandVersion) {
       $have = & $CommandVersion $path
       if ($have) { $versions += $have }
-      if ($have -ne $PinnedVersion) { $drift += "$($Entry.Command) at $path is $(if ($have) { $have } else { 'of unknown version' }), pinned $PinnedVersion (pins.psd1 $($Entry.Pin))" }
+      $pinLabel = $PinKey ? "$PinKey=$PinnedVersion" : $PinnedVersion
+      if ($have -ne $PinnedVersion) { $drift += "$($Entry.Command) at $path is $(if ($have) { $have } else { 'of unknown version' }), pinned $pinLabel" }
     }
   } elseif (@($Entry.MiseTools).Count -eq 0) {
     return (& $status "N/A" "" "nothing to check")
@@ -1723,20 +1774,30 @@ function Invoke-MiseReinstall {
   }
 }
 
-# --- Version pins (VERSION__<TOOL> in defaults.properties / application.properties)
-# The pin key of a catalog entry's mise spec: VERSION__<NAME> for the first
-# spec, VERSION__<NAME>_<LAST SEGMENT> for the others (kubectl's second spec
-# azure-kubelogin -> VERSION__KUBECTL_AZURE_KUBELOGIN). Non-alphanumerics
+# --- Version pins (<TOOL>__VERSION in defaults.properties / application.properties)
+# The pin key of a catalog entry's mise spec: <NAME>__VERSION for the first
+# spec, <NAME>__<LAST SEGMENT>_VERSION for the others (kubectl's second spec
+# azure-kubelogin -> KUBECTL__AZURE_KUBELOGIN_VERSION). Non-alphanumerics
 # become "_".
 function Get-VersionPinKey {
   param([Parameter(Mandatory)][string]$Name, [string]$Spec = "", [int]$Index = 0)
-  $base = "VERSION__" + ($Name.ToUpperInvariant() -replace '[^A-Z0-9]', '_')
-  if ($Index -eq 0) { return $base }
+  $base = ($Name.ToUpperInvariant() -replace '[^A-Z0-9]', '_') + "__"
+  if ($Index -eq 0) { return "${base}VERSION" }
   $segment = (($Spec -replace '\[.*$', '') -split '[:/]')[-1]
-  return "${base}_" + ($segment.ToUpperInvariant() -replace '[^A-Z0-9]', '_')
+  return $base + ($segment.ToUpperInvariant() -replace '[^A-Z0-9]', '_') + "_VERSION"
 }
 
-# $null when a VERSION__ value is empty (= latest) or looks like a version
+# $true for a generic version pin key: <TOOL>__VERSION or
+# <TOOL>__<PART>_VERSION. RUST__VERSION and NODE__VERSION are named like one
+# but read with their own rules (Rust: an exact x.y.z turned into a toolchain
+# name; Node: a major), so they are neither generic pins nor compared as such
+# (no false DRIFT). Duplicated in prereq.ps1 / prereq.sh.
+function Test-VersionPinKey {
+  param([AllowEmptyString()][string]$Key)
+  return ($Key -cmatch '^[A-Z0-9_]+__([A-Z0-9_]*_)?VERSION$') -and (@("RUST__VERSION", "NODE__VERSION") -notcontains $Key)
+}
+
+# $null when a <TOOL>__VERSION value is empty (= latest) or looks like a version
 # (1.2.3, 26.5.6, 3.8a, 1.151.0.4, latest); else the error text.
 function Get-VersionPinError {
   param([AllowEmptyString()][string]$Value)
@@ -1760,18 +1821,22 @@ function Get-PinnedMiseSpec {
 }
 
 # mise key -> pinned version for one catalog entry (only pins with a value).
-# Declarative: each Mise spec's VERSION__ key. Scripted: VERSION__<NAME> for
+# Declarative: each Mise spec's <TOOL>__VERSION key. Scripted: <NAME>__VERSION for
 # its first MiseTools key (rust/node/java use their own keys, not these).
 function Get-EntryPins {
   param([Parameter(Mandatory)]$Entry, [hashtable]$Config)
   $pins = @{}
   if ($Entry.Declarative) {
     for ($i = 0; $i -lt $Entry.Mise.Count; $i++) {
-      $v = ([string]$Config[(Get-VersionPinKey -Name $Entry.Name -Spec $Entry.Mise[$i] -Index $i)]).Trim()
+      $key = Get-VersionPinKey -Name $Entry.Name -Spec $Entry.Mise[$i] -Index $i
+      if (-not (Test-VersionPinKey -Key $key)) { continue }
+      $v = ([string]$Config[$key]).Trim()
       if ($v) { $pins[$Entry.MiseTools[$i]] = $v }
     }
   } elseif (@($Entry.MiseTools).Count -gt 0) {
-    $v = ([string]$Config[(Get-VersionPinKey -Name $Entry.Name)]).Trim()
+    $key = Get-VersionPinKey -Name $Entry.Name
+    if (-not (Test-VersionPinKey -Key $key)) { return $pins }
+    $v = ([string]$Config[$key]).Trim()
     if ($v) { $pins[$Entry.MiseTools[0]] = $v }
   }
   return $pins
@@ -1786,7 +1851,7 @@ function Get-CatalogPins {
     $specs = $entry.Declarative ? @($entry.Mise) : @($entry.MiseTools | Select-Object -First 1)
     for ($i = 0; $i -lt $specs.Count; $i++) {
       $key = Get-VersionPinKey -Name $entry.Name -Spec $specs[$i] -Index $i
-      if (-not $Config.ContainsKey($key)) { continue }
+      if (-not (Test-VersionPinKey -Key $key) -or -not $Config.ContainsKey($key)) { continue }
       $out += [pscustomobject]@{ Tool = $entry.Name; Key = $key; Spec = ($specs[$i] -replace '\[.*$', ''); Pin = ([string]$Config[$key]).Trim() }
     }
   }

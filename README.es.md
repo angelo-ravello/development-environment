@@ -108,7 +108,7 @@ pwsh ./main.ps1                  # dashboard: configuración + estado, después 
 pwsh ./main.ps1 -All             # todo, sin interacción
 pwsh ./main.ps1 -Verify          # estado de cada herramienta; código de salida 1 si falta una
 pwsh ./main.ps1 -Tool fd -Reinstall   # mise la vuelve a descargar y después corre la etapa
-pwsh ./main.ps1 -Outdated        # versiones fijadas (VERSION__*) que tienen una versión más nueva
+pwsh ./main.ps1 -Outdated        # versiones fijadas (<TOOL>__VERSION) que tienen una versión más nueva
 pwsh ./main.ps1 -Tool lazysql    # una herramienta (se agregan sus dependencias si faltan)
 pwsh ./main.ps1 -Tool neovim,fonts   # varias herramientas (separadas por comas)
 pwsh ./main.ps1 -List            # muestra las herramientas y sale
@@ -120,13 +120,13 @@ El dashboard muestra primero la configuración que aplica esta ejecución
 `default` u `override`) y después cada herramienta con un número, su estado
 y su versión instalada:
 
-| Estado    | Significado                                                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `OK`      | Instalada (mise la tiene y su comando está en el PATH)                                                                       |
-| `MISSING` | No está en la config global de mise, no está instalada o su comando no está en el PATH                                       |
-| `DRIFT`   | Instalada, pero no en la versión fijada en `VERSION__<TOOL>` (git y mise: en `pins.psd1`): la próxima instalación lo corrige |
-| `N/A`     | No hay nada que verificar (fuentes, etapas que solo escriben configuración)                                                  |
-| `SKIP`    | Es para el otro SO                                                                                                           |
+| Estado    | Significado                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `OK`      | Instalada (mise la tiene y su comando está en el PATH)                                                                               |
+| `MISSING` | No está en la config global de mise, no está instalada o su comando no está en el PATH                                               |
+| `DRIFT`   | Instalada, pero no en la versión fijada en `<TOOL>__VERSION` (git y mise: listada en `pins.psd1`): la próxima instalación lo corrige |
+| `N/A`     | No hay nada que verificar (fuentes, etapas que solo escriben configuración)                                                          |
+| `SKIP`    | Es para el otro SO                                                                                                                   |
 
 Una línea `-> <command> resolves to ..., not mise's` debajo de una
 herramienta significa que otra copia (winget, scoop, una instalación manual)
@@ -168,6 +168,19 @@ vienen de dos archivos en la raíz del repo, leídos como capas:
   (p. ej. `RUST__VERSION=` = el stable más nuevo en esta máquina); borra la
   línea para volver al valor por defecto. Las claves del otro SO y las
   desconocidas se ignoran.
+- **`application-sample.properties`** (versionado): todas las claves,
+  incluidas las opcionales, agrupadas por herramienta y comentadas. Copia a
+  `application.properties` solo las líneas que quieras sobrescribir: copiar
+  el archivo entero sin comentar congelaría todos los valores por defecto en
+  esa máquina. `main.ps1` avisa cuando sus claves y las de
+  `defaults.properties` no coinciden.
+
+Cada clave se llama `<TOOL>__<SETTING>`: la herramienta del catálogo que
+configura (en mayúsculas, `-` como `_`), dos guiones bajos y luego el
+ajuste (`GIT__EMAIL`, `MAVEN__LOCAL_PATH`, `FD__VERSION`), y ambos archivos
+agrupan las claves por herramienta en orden de instalación. Dos prefijos no
+son herramientas: `WINDOWS__`/`LINUX__` (carpetas, cada uno se lee solo en
+su SO) y `FOLDER__SHORTCUTS` (compartida por yazi y nav).
 
 **`prereq.ps1` / `prereq.sh` lo configuran de forma interactiva:**
 
@@ -195,7 +208,8 @@ vienen de dos archivos en la raíz del repo, leídos como capas:
   enteros positivos separados por comas y `JAVA__DEFAULT` debe ser uno de
   ellos. Solo las claves opcionales (`JAVA__LOCAL_PATHS`,
   `MAVEN__LOCAL_PATH`, `RUST__VERSION`, `RUST__TARGETS`, `RUST__BUILD_TOOLS`,
-  `NODE__VERSION`, `FOLDER__SHORTCUTS`) pueden estar vacías.
+  `NODE__VERSION`, `FOLDER__SHORTCUTS`) y las versiones `<TOOL>__VERSION`
+  pueden estar vacías.
 - **Sin interacción** (sin terminal, entrada por tubería, CI): sin
   preguntas. Un archivo ausente se crea con la identidad de git vacía y el
   script **falla** listando las claves que siguen vacías, así que una
@@ -207,22 +221,26 @@ vienen de dos archivos en la raíz del repo, leídos como capas:
   ahí las claves del otro SO solo producen una advertencia.
 
 **Las versiones de las herramientas también están fijadas.** Cada
-herramienta que instala mise tiene una clave `VERSION__<TOOL>` en
-`defaults.properties` (`VERSION__FD=10.5.2`,
-`VERSION__KUBECTL_AZURE_KUBELOGIN=0.2.23`; el nombre es el del catálogo con
-`-` como `_`), así que todas las máquinas instalan las mismas versiones
+herramienta que instala mise tiene una clave `<TOOL>__VERSION` en
+`defaults.properties` (`FD__VERSION=10.5.2`; la segunda descarga de una
+herramienta agrega su nombre: `KUBECTL__AZURE_KUBELOGIN_VERSION=0.2.23`),
+así que todas las máquinas instalan las mismas versiones
 probadas (`mise use --global fd@10.5.2`). Sobrescribe una por máquina en
 `application.properties`; un valor vacío significa "la última al momento
-de instalar". Rust, Node y Java conservan sus propias claves
-(`RUST__VERSION`, `NODE__VERSION`, `JAVA__VERSIONS`).
+de instalar". `RUST__VERSION` (un x.y.z exacto) y `NODE__VERSION` (una
+versión mayor) siguen sus propias reglas, y Java usa `JAVA__VERSIONS`.
 `pwsh ./main.ps1 -Outdated` lista las versiones fijadas que tienen una
 versión más nueva (solo lectura); `-Verify` reporta como `DRIFT` una
 herramienta instalada en otra versión. Las herramientas que instalas tú con
 `mise use -g` no se tocan.
 
-**Las descargas fuera de mise están fijadas por SHA-256.** `pins.psd1`
-guarda la versión exacta, la URL y el SHA-256 de PortableGit, de mise, de
-la fuente JetBrainsMono Nerd Font y de WinLibs GCC. Un archivo cuyo hash no
+**Las descargas fuera de mise están fijadas por SHA-256.** Su versión
+también es una clave (`GIT__VERSION`, `MISE__VERSION`, `FONTS__VERSION`,
+`RUST__WINLIBS_VERSION`), y `pins.psd1` lista, por versión, la URL y el
+SHA-256 de PortableGit, de mise, de la fuente JetBrainsMono Nerd Font y de
+WinLibs GCC. Una versión que no está ahí hace fallar `main.ps1` antes de
+ejecutar nada (salvo mise: `mise self-update` verifica él mismo la firma de
+la release), y un valor vacío significa la versión más nueva listada ahí. Un archivo cuyo hash no
 coincide se borra y no se extrae nada. Un mise ya instalado pasa a la
 versión fijada con `mise self-update <version>` (verifica la firma de la
 release), nunca a "la última", y una PortableGit en `INSTALL_DIR\git` en
@@ -231,8 +249,8 @@ intercambia, así que una descarga fallida no toca el git que funciona). Un
 git instalado de otra forma (el instalador de Git for Windows) nunca se
 reemplaza. `-Verify` y el dashboard muestran `DRIFT` cuando `git` o `mise`
 reportan otra versión que la fijada. Para subir una, toma el digest `sha256` del
-nuevo archivo en su página de release de GitHub y cambia Version, Url y
-Sha256 juntos. Dos descargas quedan sin fijar a propósito, porque se
+nuevo archivo en su página de release de GitHub, agrega la versión con su
+Url y Sha256 a `pins.psd1` y cambia la clave en `defaults.properties`. Dos descargas quedan sin fijar a propósito, porque se
 actualizan solas: JetBrains Toolbox (verificado contra el SHA-256 que
 publica JetBrains) y VS Code.
 
@@ -714,8 +732,9 @@ main.ps1          - el orquestador: menú/-All/-Tool/-List, orden de etapas,
 pins.psd1         - descargas fuera de mise fijadas por versión, URL y SHA-256
 catalog.psd1      - la tabla de herramientas: orden, descripciones, dependencias y
                     las herramientas declarativas (mise, variables de entorno, config)
-defaults.properties    - valores por defecto versionados: dirs WINDOWS__/LINUX__, identidad/SSL_VERIFY de GIT__, versiones/JDK locales de JAVA__, ruta local de MAVEN__, versiones de RUST__/NODE__, atajos de FOLDER__
+defaults.properties    - valores por defecto versionados de todas las claves, <TOOL>__<SETTING>, agrupadas por herramienta (dirs WINDOWS__/LINUX__, GIT__, JAVA__, versiones <TOOL>__VERSION, atajos FOLDER__, ...)
 application.properties - valores por máquina que sobrescriben defaults.properties (en el gitignore)
+application-sample.properties - todas las claves, incluidas las opcionales, comentadas (versionado)
 lib/
   common.ps1      - funciones compartidas (Write-Log, Invoke-Stage, Sync-DotLink,
                     Get-AppConfig, Get-AppConfigValue,

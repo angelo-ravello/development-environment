@@ -105,7 +105,7 @@ pwsh ./main.ps1                  # dashboard: configuration + status, then an ac
 pwsh ./main.ps1 -All             # everything, non-interactive
 pwsh ./main.ps1 -Verify          # status of every tool; exit code 1 if one is MISSING
 pwsh ./main.ps1 -Tool fd -Reinstall   # mise re-downloads it, then the stage runs
-pwsh ./main.ps1 -Outdated        # pins (VERSION__*) that have a newer release
+pwsh ./main.ps1 -Outdated        # pins (<TOOL>__VERSION) that have a newer release
 pwsh ./main.ps1 -Tool lazysql    # one tool (dependencies are added if missing)
 pwsh ./main.ps1 -Tool neovim,fonts   # several tools (comma-separated)
 pwsh ./main.ps1 -List            # print the tools and exit
@@ -117,13 +117,13 @@ from `defaults.properties` with your overrides, each marked `default` or
 `override`), then every tool with a number, its status and its installed
 version:
 
-| Status    | Meaning                                                                                                              |
-| --------- | -------------------------------------------------------------------------------------------------------------------- |
-| `OK`      | Installed (mise has it, and its command is on PATH)                                                                  |
-| `MISSING` | Not in mise's global config, not installed, or its command is not on PATH                                            |
-| `DRIFT`   | Installed, but not the version pinned in `VERSION__<TOOL>` (git and mise: in `pins.psd1`): the next install fixes it |
-| `N/A`     | Nothing to check (fonts, settings-only stages)                                                                       |
-| `SKIP`    | For the other OS                                                                                                     |
+| Status    | Meaning                                                                                                                     |
+| --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `OK`      | Installed (mise has it, and its command is on PATH)                                                                         |
+| `MISSING` | Not in mise's global config, not installed, or its command is not on PATH                                                   |
+| `DRIFT`   | Installed, but not the version pinned in `<TOOL>__VERSION` (git and mise: listed in `pins.psd1`): the next install fixes it |
+| `N/A`     | Nothing to check (fonts, settings-only stages)                                                                              |
+| `SKIP`    | For the other OS                                                                                                            |
 
 A line `-> <command> resolves to ..., not mise's` under a tool means another
 copy (winget, scoop, a manual install) comes first on PATH. Then pick one
@@ -161,6 +161,18 @@ tool version pins come from two files at the repo root, read as layers:
   A key present here wins, **even with an empty value** (e.g.
   `RUST__VERSION=` = newest stable on this machine); delete the line to
   follow the default again. The other OS's keys and unknown keys are ignored.
+- **`application-sample.properties`** (tracked): every key, optional ones
+  included, grouped by tool and commented out. Copy only the lines you want
+  to override into `application.properties`: copying the whole file
+  uncommented would freeze every default on that machine. `main.ps1` warns
+  when its keys and `defaults.properties`' keys differ.
+
+Every key is named `<TOOL>__<SETTING>`: the catalog tool it configures (upper
+case, `-` as `_`), two underscores, then the setting (`GIT__EMAIL`,
+`MAVEN__LOCAL_PATH`, `FD__VERSION`), and both files group the keys by tool
+in install order. Two prefixes are not tools: `WINDOWS__`/`LINUX__`
+(directories, each read only on its OS) and `FOLDER__SHORTCUTS` (shared by
+yazi and nav).
 
 **`prereq.ps1` / `prereq.sh` configure it interactively:**
 
@@ -184,8 +196,7 @@ tool version pins come from two files at the repo root, read as layers:
   a comma-separated list of positive integers and `JAVA__DEFAULT` must be one
   of them. Only the optional keys (`JAVA__LOCAL_PATHS`, `MAVEN__LOCAL_PATH`,
   `RUST__VERSION`, `RUST__TARGETS`, `RUST__BUILD_TOOLS`, `NODE__VERSION`,
-  `FOLDER__SHORTCUTS`)
-  may be empty.
+  `FOLDER__SHORTCUTS`) and the `<TOOL>__VERSION` pins may be empty.
 - **Non-interactive** (no terminal, piped input, CI): no questions. A missing
   file is created with an empty git identity and the script **fails**
   listing the keys still empty, so a first non-interactive run fails by
@@ -196,19 +207,24 @@ tool version pins come from two files at the repo root, read as layers:
   a warning there.
 
 **Tool versions are pinned too.** Every mise-installed tool has a
-`VERSION__<TOOL>` key in `defaults.properties` (`VERSION__FD=10.5.2`,
-`VERSION__KUBECTL_AZURE_KUBELOGIN=0.2.23`; the name is the catalog name with
-`-` as `_`), so every machine installs the same, tested versions (`mise use
+`<TOOL>__VERSION` key in `defaults.properties` (`FD__VERSION=10.5.2`; a
+tool's second download adds its name: `KUBECTL__AZURE_KUBELOGIN_VERSION=0.2.23`),
+so every machine installs the same, tested versions (`mise use
 --global fd@10.5.2`). Override one per machine in `application.properties`;
-an empty value means "latest at install time". Rust, Node and Java keep
-their own keys (`RUST__VERSION`, `NODE__VERSION`, `JAVA__VERSIONS`).
+an empty value means "latest at install time". `RUST__VERSION` (an exact
+x.y.z) and `NODE__VERSION` (a major) follow their own rules, and Java uses
+`JAVA__VERSIONS`.
 `pwsh ./main.ps1 -Outdated` lists the pins that have a newer release
 (read-only); `-Verify` reports a tool installed at another version as
 `DRIFT`. Tools you install yourself with `mise use -g` are untouched.
 
-**Downloads outside mise are pinned by SHA-256.** `pins.psd1` holds the
-exact version, URL and SHA-256 of PortableGit, mise itself, the
-JetBrainsMono Nerd Font and WinLibs GCC. A file whose hash differs is
+**Downloads outside mise are pinned by SHA-256.** Their version is a key
+too (`GIT__VERSION`, `MISE__VERSION`, `FONTS__VERSION`,
+`RUST__WINLIBS_VERSION`), and `pins.psd1` lists, per version, the URL and
+SHA-256 of PortableGit, mise itself, the JetBrainsMono Nerd Font and WinLibs
+GCC. A version missing there fails `main.ps1` before anything runs (mise
+excepted: `mise self-update` checks the release signature itself), and an
+empty value means the newest version listed there. A file whose hash differs is
 deleted and nothing is extracted. An existing mise is moved to the pinned
 version with `mise self-update <version>` (it checks the release
 signature), never to "latest", and a PortableGit in `INSTALL_DIR\git` at
@@ -217,8 +233,8 @@ swapped, so a failed download leaves the working git alone). A git
 installed some other way (the Git for Windows installer) is never
 replaced. `-Verify` and the dashboard show `DRIFT` when `git` or `mise`
 report a version other than the pin. To bump one, take the new asset's `sha256`
-digest from its GitHub release page and change Version, Url and Sha256
-together. Two downloads stay unpinned on purpose, because they update
+digest from its GitHub release page, add the version with its Url
+and Sha256 to `pins.psd1` and change the key in `defaults.properties`. Two downloads stay unpinned on purpose, because they update
 themselves: JetBrains Toolbox (checked against the SHA-256 JetBrains
 publishes) and VS Code.
 
@@ -665,8 +681,9 @@ main.ps1          - the orchestrator: menu/-All/-Tool/-List, stage order,
 pins.psd1         - non-mise downloads pinned by version, URL and SHA-256
 catalog.psd1      - the tool table: order, descriptions, dependencies, and
                     the declarative tools (mise specs, env vars, config files)
-defaults.properties    - tracked defaults: WINDOWS__/LINUX__ dirs, GIT__ identity/SSL_VERIFY, JAVA__ versions/local JDKs, MAVEN__ local path, RUST__/NODE__ pins, FOLDER__ shortcuts
+defaults.properties    - tracked defaults for every key, <TOOL>__<SETTING>, grouped by tool (WINDOWS__/LINUX__ dirs, GIT__, JAVA__, <TOOL>__VERSION pins, FOLDER__ shortcuts, ...)
 application.properties - per-machine overrides of defaults.properties (gitignored)
+application-sample.properties - every key, optional ones included, commented out (tracked)
 lib/
   common.ps1      - shared functions (Write-Log, Invoke-Stage, Sync-DotLink,
                     Get-AppConfig, Get-AppConfigValue,

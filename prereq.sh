@@ -96,14 +96,27 @@ REQUIRED_KEYS="$PATH_KEYS GIT__NAME GIT__EMAIL GIT__SSL_VERIFY JAVA__VERSIONS JA
 # RUST__TARGETS optional extra rustup targets (comma-separated, empty = none);
 # RUST__BUILD_TOOLS auto | msvc | gnu (empty = auto; only Windows acts on it).
 OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION RUST__TARGETS RUST__BUILD_TOOLS NODE__VERSION FOLDER__SHORTCUTS"
-# Tool version pins (VERSION__<TOOL>): every one defaults.properties has, in
-# its order - optional (empty = latest), validated, kept when saving, but not
-# asked by "e" (edit them in application.properties by hand).
+# Tool version pins (<TOOL>__VERSION, <TOOL>__<PART>_VERSION): every one
+# defaults.properties has - optional (empty = latest), validated, kept when
+# saving, but not asked by "e" (edit them in application.properties by hand).
+# RUST__VERSION / NODE__VERSION are named like pins but have their own rules
+# (copy of lib/common.ps1's Test-VersionPinKey).
+is_version_pin() {
+  case "$1" in RUST__VERSION|NODE__VERSION) return 1 ;; esac
+  printf '%s' "$1" | grep -qE '^[A-Z0-9_]+__([A-Z0-9_]*_)?VERSION$'
+}
+DEFAULT_KEY_ORDER=""
+[ -f "$DEFAULTS_FILE" ] && DEFAULT_KEY_ORDER="$( { grep -oE '^[[:space:]]*[A-Za-z0-9_]+__[A-Za-z0-9_]+[[:space:]]*=' "$DEFAULTS_FILE" || true; } | tr -d ' \t\r=' | awk '!seen[$0]++' | paste -sd' ' -)"
 VERSION_KEYS=""
-[ -f "$DEFAULTS_FILE" ] && VERSION_KEYS="$( { grep -oE '^[[:space:]]*VERSION__[A-Za-z0-9_]+[[:space:]]*=' "$DEFAULTS_FILE" || true; } | tr -d ' \t\r=' | awk '!seen[$0]++' | paste -sd' ' -)"
+for key in $DEFAULT_KEY_ORDER; do if is_version_pin "$key"; then VERSION_KEYS="$VERSION_KEYS $key"; fi; done
 EDIT_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
-OPTIONAL_KEYS="$OPTIONAL_KEYS $VERSION_KEYS"
-ALL_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
+OPTIONAL_KEYS="$OPTIONAL_KEYS$VERSION_KEYS"
+# In defaults.properties order (grouped by tool), then any other known key.
+KNOWN_SET=" $REQUIRED_KEYS $OPTIONAL_KEYS "
+ALL_KEYS=""
+for key in $DEFAULT_KEY_ORDER; do case "$KNOWN_SET" in *" $key "*) ALL_KEYS="$ALL_KEYS $key" ;; esac; done
+for key in $KNOWN_SET; do case " $ALL_KEYS " in *" $key "*) ;; *) ALL_KEYS="$ALL_KEYS $key" ;; esac; done
+ALL_KEYS="${ALL_KEYS# }"
 
 tool_version_error() {
   # $1 = key, $2 = value. Prints an error for a non-empty, malformed version
@@ -112,7 +125,7 @@ tool_version_error() {
   case "$1" in
     RUST__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Rust version like 1.101.0, or empty" "$2" ;;
     NODE__VERSION) printf '%s' "$2" | grep -qE '^[1-9][0-9]{0,2}$' || printf "'%s' must be a Node major version like 26, or empty" "$2" ;;
-    VERSION__*) printf '%s' "$2" | grep -qE '^[0-9A-Za-z][0-9A-Za-z._+-]*$' || printf "'%s' must be a version like 1.2.3, or empty (= latest)" "$2" ;;
+    *_VERSION) printf '%s' "$2" | grep -qE '^[0-9A-Za-z][0-9A-Za-z._+-]*$' || printf "'%s' must be a version like 1.2.3, or empty (= latest)" "$2" ;;
     RUST__BUILD_TOOLS) printf '%s' "$2" | grep -qiE '^(auto|msvc|gnu)$' || printf "'%s' must be auto, msvc or gnu, or empty (= auto)" "$2" ;;
     RUST__TARGETS) printf '%s' "$2" | grep -qE '^[a-z0-9_.-]+([[:space:]]*,[[:space:]]*[a-z0-9_.-]+)*$' || printf "'%s' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" "$2" ;;
   esac
@@ -277,9 +290,9 @@ ask_setting() {
         msg="$(local_paths_error "$key" "$ANSWER")"
         if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
         return 0 ;;
-      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|VERSION__*)
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION)
         # Optional: Enter = the shown default (empty when none), "-" clears it.
-        if [ "${key#VERSION__}" != "$key" ]; then
+        if is_version_pin "$key"; then
           ask "$key (optional: exact version to pin, e.g. 1.2.3; empty = latest; Enter = keep, - clears)" "$default"
         elif [ "$key" = RUST__BUILD_TOOLS ]; then
           ask "RUST__BUILD_TOOLS (optional: auto, msvc or gnu - only used on Windows; empty = auto; Enter = keep, - clears)" "$default"
@@ -410,7 +423,7 @@ default_for() {
   local key="$1" value
   value="$(get_config_value "$key")"
   case "$key" in
-    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|VERSION__*) ;;   # optional: as is
+    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION) ;;   # optional: as is
     GIT__NAME)  [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.name 2>/dev/null || true)" ;;
     GIT__EMAIL) [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.email 2>/dev/null || true)" ;;
     GIT__SSL_VERIFY)
@@ -439,7 +452,7 @@ invalid_keys() {
     value="$(get_config_value "$key")"
     case "$key" in
       FOLDER__SHORTCUTS) [ -n "$(shortcuts_error "$value")" ] && out="$out $key" ;;
-      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|VERSION__*) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
       *) [ -n "$(local_paths_error "$key" "$value")" ] && out="$out $key" ;;
     esac
   done

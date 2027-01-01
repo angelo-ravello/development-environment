@@ -15,7 +15,7 @@
     pwsh ./main.ps1 -All -Reinstall     same, forcing mise to re-download
     pwsh ./main.ps1 -Verify             status of every tool; exit code 1
                                         when one is MISSING (-Tool narrows it)
-    pwsh ./main.ps1 -Outdated           pins (VERSION__*) with a newer release
+    pwsh ./main.ps1 -Outdated           pins (<TOOL>__VERSION) with a newer release
     pwsh ./main.ps1 -List               print the tools and exit
 
   Optional tools (azure-cli, kubectl, windows-optimize, edge-tabs) are NOT part of -All nor of the
@@ -190,12 +190,12 @@ function Get-CatalogStatus {
   foreach ($entry in $Catalog) {
     # A pins.psd1 pin applies on its Platform only (PortableGit: Windows;
     # Linux git comes from apt, whatever version the distribution ships).
-    $pinned = $null
+    $pinned = $null; $pinKey = $null
     if ($entry.Pin) {
-      $pin = Get-Pin -Name $entry.Pin
-      if ($pin.Platform -eq "all" -or ($pin.Platform -eq "windows" -and $IsWindows) -or ($pin.Platform -eq "linux" -and $IsLinux)) { $pinned = $pin.Version }
+      $pin = Get-Pin -Name $entry.Pin -Config $config -AllowUnlisted
+      if ($pin.Platform -eq "all" -or ($pin.Platform -eq "windows" -and $IsWindows) -or ($pin.Platform -eq "linux" -and $IsLinux)) { $pinned = $pin.Version; $pinKey = $pin.Key }
     }
-    $map[$entry.Name] = Get-ToolStatus -Entry $entry -MiseTools $mise -ResolveCommand $resolve -Pins (Get-EntryPins -Entry $entry -Config $config) -PinnedVersion $pinned -CommandVersion $commandVersion
+    $map[$entry.Name] = Get-ToolStatus -Entry $entry -MiseTools $mise -ResolveCommand $resolve -Pins (Get-EntryPins -Entry $entry -Config $config) -PinnedVersion $pinned -PinKey $pinKey -CommandVersion $commandVersion
   }
   return [pscustomobject]@{ Mise = $mise; Status = $map }
 }

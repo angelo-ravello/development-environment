@@ -43,7 +43,7 @@ $ErrorActionPreference = "Stop"
 $tag = "rscode"
 $tool = "github:rokartur/rscode"
 
-$spec = Get-PinnedMiseSpec -Spec $tool -Key "VERSION__RSCODE"   # pinned in defaults.properties
+$spec = Get-PinnedMiseSpec -Spec $tool -Key "RSCODE__VERSION"   # pinned in defaults.properties
 Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 
 $paths = Get-BootstrapPaths

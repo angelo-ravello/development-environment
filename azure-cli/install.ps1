@@ -17,7 +17,7 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-$spec = Get-PinnedMiseSpec -Spec "azure-cli" -Key "VERSION__AZURE_CLI"   # pinned in defaults.properties
+$spec = Get-PinnedMiseSpec -Spec "azure-cli" -Key "AZURE_CLI__VERSION"   # pinned in defaults.properties
 Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
 
 # Telemetry is on by default (core.collect_telemetry) and some commands print
