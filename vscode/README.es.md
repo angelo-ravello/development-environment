@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Herramienta opcional: no está en la `A` del menú ni en `-All`.
+Desactivada por defecto (`VSCODE__INSTALL=false`): no está en la `I` del dashboard ni en `-All`, salvo que pongas `VSCODE__INSTALL=true` en `application.properties`.
 `pwsh ./main.ps1 -Tool vscode` instala VS Code solo si falta (Windows: el
 instalador por usuario de Microsoft, sin admin; Linux: el `.tar.gz` oficial
 en `INSTALL_DIR/vscode`), luego configura Java/Maven, agrega dos perfiles y apaga Workspace Trust.

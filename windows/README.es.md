@@ -40,7 +40,7 @@ Convenciones:
 
 ## Script: `optimize.ps1`
 
-Aplica los ajustes de registro por usuario de abajo, de forma idempotente. Solo escribe bajo `HKCU` (cada clave verificada como escribible sin elevación). Se ejecuta por sí solo, o desde `main.ps1` como dos entradas opcionales de "Other installs" (nunca forman parte de `-All` ni de la `A` del menú):
+Aplica los ajustes de registro por usuario de abajo, de forma idempotente. Solo escribe bajo `HKCU` (cada clave verificada como escribible sin elevación). Se ejecuta por sí solo, o desde `main.ps1` como dos entradas de "Other installs", desactivadas por defecto (`WINDOWS_OPTIMIZE__INSTALL=false`, `EDGE_TABS__INSTALL=false`: no forman parte de `-All` ni de la `I` del dashboard salvo que las pongas en `true` en `application.properties`):
 
 | Entrada de main.ps1                                           | Ejecuta                                                      |
 | ------------------------------------------------------------- | ------------------------------------------------------------ |

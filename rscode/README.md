@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-Optional tool: not in the menu's `A` or `-All`. [RSCode](https://github.com/rokartur/rscode)
+Off by default (`RSCODE__INSTALL=false`): not in the dashboard's `I` or `-All` unless you set `RSCODE__INSTALL=true` in `application.properties`. [RSCode](https://github.com/rokartur/rscode)
 is VS Code 1.151 with the Electron workbench replaced by one native Rust
 process drawn with GPUI (Zed's UI framework); extensions run unchanged in a
 Bun extension host, and webviews (Markdown preview) use the OS web engine

@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Herramienta opcional, solo Windows: no está en la `A` del menú ni en `-All`.
+Desactivada por defecto, solo Windows (`TOOLBOX__INSTALL=false`): no está en la `I` del dashboard ni en `-All`, salvo que pongas `TOOLBOX__INSTALL=true` en `application.properties`.
 La [Toolbox App](https://www.jetbrains.com/toolbox-app/) instala, actualiza
 y elimina los IDEs de JetBrains (IntelliJ IDEA, ...). No está en el registro
 de mise ni en aqua, así que `toolbox/install.ps1` la descarga directamente de

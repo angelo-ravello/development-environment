@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-Optional tool: not in the menu or `-All`. Install it with
+Off by default (`AZURE_CLI__INSTALL=false`): not in the dashboard's `I` or `-All` unless you set `AZURE_CLI__INSTALL=true` in `application.properties`. Install it with
 `pwsh ./main.ps1 -Tool azure-cli` (add `,kubectl` for AKS, see
 [`kubectl/README.md`](../kubectl/README.md)). It comes from mise's portable
 release zip/tarball, which bundles its own Python, so no admin is needed.

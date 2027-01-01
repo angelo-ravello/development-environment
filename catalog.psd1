@@ -1,6 +1,6 @@
 # Tool catalog: the ONE ordered table main.ps1 installs from. Read with
 # Import-ToolCatalog (lib/common.ps1), which validates every entry and fills
-# in the defaults below. Order = install order; optional entries go LAST.
+# in the defaults below. Order = install order (the tools off by default last).
 #
 # Fields (only Name and Description are required):
 #   Name         catalog name (-Tool <name>), unique.
@@ -8,7 +8,6 @@
 #   Needs        hard dependencies: names of EARLIER entries.
 #   Platform     all (default) | windows | linux.
 #   Hard         $true = a failure aborts the run (mise, git).
-#   Optional     $true = not in -All nor the menu's "A".
 #   Command      executable that proves the tool is installed (status,
 #                -Verify) and, for a dependency, that it is already there
 #                (default: Name; '' = the tool has no executable to check).
@@ -30,6 +29,9 @@
 #                `mise ls --global`), for the status column, -Verify and
 #                -Reinstall (`mise install --force`).
 # An entry is declarative when it has Mise, otherwise scripted.
+# Whether -All / the dashboard's I install an entry is NOT a field here: every
+# non-Hard entry has a <NAME>__INSTALL=true|false key in defaults.properties
+# (per machine in application.properties); Import-ToolCatalog checks it exists.
 @{
   Tools = @(
     @{ Name = 'mise'; Hard = $true; Pin = 'Mise'; Description = 'Tool/version manager; installs most tools below' }
@@ -87,18 +89,18 @@
     @{ Name = 'rumdl'; Needs = @('mise'); Description = 'rumdl: aligns markdown tables (<leader>cT in Neovim)'; Mise = @('rumdl') }
     @{ Name = 'neovim'; Needs = @('mise', 'git', 'tree-sitter', 'node', 'ripgrep', 'fd', 'rumdl'); Command = 'nvim'; MiseTools = @('neovim'); Description = 'Neovim + LazyVim + config' }
 
-    # --- Optional: only by number in the menu or named in -Tool ---
-    @{ Name = 'azure-cli'; Needs = @('mise'); Optional = $true; Command = 'az'; MiseTools = @('azure-cli'); Description = 'Azure CLI (az); login guide in azure-cli/README.md' }
+    # --- Off by default (<NAME>__INSTALL=false): by number in the menu, -Tool, or set to true ---
+    @{ Name = 'azure-cli'; Needs = @('mise'); Command = 'az'; MiseTools = @('azure-cli'); Description = 'Azure CLI (az); login guide in azure-cli/README.md' }
     # kubectl (aqua:kubernetes/kubernetes/kubectl) + azure-kubelogin
     # (aqua:Azure/kubelogin, NOT the registry's `kubelogin` = int128's OIDC
     # plugin with the same binary name). Neither has telemetry.
-    @{ Name = 'kubectl'; Needs = @('mise'); Optional = $true; Description = 'kubectl + Azure kubelogin (AKS)'; Mise = @('kubectl', 'azure-kubelogin')
+    @{ Name = 'kubectl'; Needs = @('mise'); Description = 'kubectl + Azure kubelogin (AKS)'; Mise = @('kubectl', 'azure-kubelogin')
       Note = 'Open a NEW terminal. AKS: az aks get-credentials, then kubelogin convert-kubeconfig (see kubectl/README.md).' }
-    @{ Name = 'rscode'; Needs = @('mise'); Optional = $true; MiseTools = @('github:rokartur/rscode'); Description = 'RSCode editor (VS Code ported to Rust/GPUI) + Java/Maven extensions; see rscode/README.md' }
-    @{ Name = 'vscode'; Optional = $true; Command = 'code'; Description = 'VS Code (only if missing) + Java/Maven (LightWeight jdtls) + Lite and NoAI-NoGit profiles, Workspace Trust off' }
-    @{ Name = 'toolbox'; Optional = $true; Platform = 'windows'; Command = ''; Description = 'JetBrains Toolbox App (only if missing, Windows), anonymous statistics off; see toolbox/README.md' }
-    @{ Name = 'winc'; Needs = @('mise'); Optional = $true; Platform = 'windows'; MiseTools = @('github:DEEIX-AI/Winc'); Description = 'Winc editor (native, Rust; Windows), update checks off; see winc/README.md' }
-    @{ Name = 'windows-optimize'; Optional = $true; Platform = 'windows'; Command = ''; Folder = 'windows'; Script = 'optimize.ps1'; Description = 'Per-user Windows tweaks (privacy, Start, Explorer, Alt+Tab); see windows/README.md' }
-    @{ Name = 'edge-tabs'; Optional = $true; Platform = 'windows'; Command = ''; Folder = 'windows'; Script = 'optimize.ps1'; Arguments = @{ Tweak = @('EdgeTabsAltTab') }; Description = 'Only the Edge tweak: Alt+Tab shows windows, not every Edge tab' }
+    @{ Name = 'rscode'; Needs = @('mise'); MiseTools = @('github:rokartur/rscode'); Description = 'RSCode editor (VS Code ported to Rust/GPUI) + Java/Maven extensions; see rscode/README.md' }
+    @{ Name = 'vscode'; Command = 'code'; Description = 'VS Code (only if missing) + Java/Maven (LightWeight jdtls) + Lite and NoAI-NoGit profiles, Workspace Trust off' }
+    @{ Name = 'toolbox'; Platform = 'windows'; Command = ''; Description = 'JetBrains Toolbox App (only if missing, Windows), anonymous statistics off; see toolbox/README.md' }
+    @{ Name = 'winc'; Needs = @('mise'); Platform = 'windows'; MiseTools = @('github:DEEIX-AI/Winc'); Description = 'Winc editor (native, Rust; Windows), update checks off; see winc/README.md' }
+    @{ Name = 'windows-optimize'; Platform = 'windows'; Command = ''; Folder = 'windows'; Script = 'optimize.ps1'; Description = 'Per-user Windows tweaks (privacy, Start, Explorer, Alt+Tab); see windows/README.md' }
+    @{ Name = 'edge-tabs'; Platform = 'windows'; Command = ''; Folder = 'windows'; Script = 'optimize.ps1'; Arguments = @{ Tweak = @('EdgeTabsAltTab') }; Description = 'Only the Edge tweak: Alt+Tab shows windows, not every Edge tab' }
   )
 }

@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-Optional tool, Windows only: not in the menu's `A` or `-All`.
+Off by default, Windows only (`WINC__INSTALL=false`): not in the dashboard's `I` or `-All` unless you set `WINC__INSTALL=true` in `application.properties`.
 [Winc](https://github.com/DEEIX-AI/Winc) is a native code editor written in
 Rust with its own UI toolkit (GPL-3.0, first released November 2026). It has
 built-in Git, a terminal, a Markdown preview (pulldown-cmark, with math and

@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-Optional tool, Windows only: not in the menu's `A` or `-All`. The
+Off by default, Windows only (`TOOLBOX__INSTALL=false`): not in the dashboard's `I` or `-All` unless you set `TOOLBOX__INSTALL=true` in `application.properties`. The
 [Toolbox App](https://www.jetbrains.com/toolbox-app/) installs, updates and
 removes JetBrains IDEs (IntelliJ IDEA, ...). It is not in mise's registry
 nor aqua, so `toolbox/install.ps1` downloads it from JetBrains itself.

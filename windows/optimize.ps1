@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 # Applies the per-user (HKCU, no admin) tweaks from windows/README.md.
-# Optional bootstrap stages: main.ps1 "Other installs" runs it as
+# Bootstrap stages off by default (<TOOL>__INSTALL=false): main.ps1 runs it as
 # windows-optimize (every tweak) and edge-tabs (-Tweak EdgeTabsAltTab); it
 # also runs standalone. Every value it changes is backed up
 # first to <BackupDir>/<timestamp>/windows-optimize.json, and -Restore puts

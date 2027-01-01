@@ -18,9 +18,12 @@
     pwsh ./main.ps1 -Outdated           pins (<TOOL>__VERSION) with a newer release
     pwsh ./main.ps1 -List               print the tools and exit
 
-  Optional tools (azure-cli, kubectl, windows-optimize, edge-tabs) are NOT part of -All nor of the
-  menu's "A": the menu lists them in a separate "Other installs" section
-  (pick them by number), and -Tool installs them when named.
+  Every tool but mise and git has a <TOOL>__INSTALL switch (defaults.properties,
+  overridable in application.properties). Tools set to false (by default
+  azure-cli, kubectl, rscode, vscode, toolbox, winc, windows-optimize,
+  edge-tabs) are NOT part of -All, of the dashboard's "I" nor of -Verify: the
+  dashboard lists them in a separate "Other installs" section (pick them by
+  number), and -Tool installs them when named (with a WARN).
 
   There is no external orchestration tool involved (no rotz, no dot.yaml
   manifests) - this script IS the orchestrator. catalog.psd1 is the single
@@ -86,8 +89,11 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
 # derives from (fields and defaults documented at its top). Import-ToolCatalog
 # validates it and throws before anything runs when an entry is broken.
 $Catalog = Import-ToolCatalog -Path (Join-Path $PSScriptRoot "catalog.psd1") -RepoRoot $PSScriptRoot
-# What -All and the menu's "A" install: everything except the optional tools.
-$MenuCatalog = @($Catalog | Where-Object { -not $_.Optional })
+# What -All, the dashboard's "I" and -Verify cover: the tools whose
+# <TOOL>__INSTALL is true (mise and git always). The rest is $OffCatalog.
+$AppConfig = Get-AppConfig
+$MenuCatalog = @($Catalog | Where-Object { Test-ToolEnabled -Entry $_ -Config $AppConfig })
+$OffCatalog = @($Catalog | Where-Object { -not (Test-ToolEnabled -Entry $_ -Config $AppConfig) })
 
 function Get-PlatformLabel {
   param([Parameter(Mandatory)][string]$Platform)
@@ -125,20 +131,32 @@ function Resolve-ToolNames {
 # dependency they need that $TestResolvable says is not available yet
 # ($TestResolvable gets the dependency's Command, e.g. rg for ripgrep).
 # Returns objects with Tool (catalog entry) and Reason (selected|dependency).
+# A missing dependency listed in -Disabled (<TOOL>__INSTALL=false) is never
+# added behind the user's back: the plan throws, naming every such conflict.
 function Get-InstallPlan {
   param(
     [Parameter(Mandatory)][string[]]$Selected,
     [Parameter(Mandatory)][object[]]$Catalog,
-    [Parameter(Mandatory)][scriptblock]$TestResolvable   # called with a command name, returns $true if already on PATH
+    [Parameter(Mandatory)][scriptblock]$TestResolvable,  # called with a command name, returns $true if already on PATH
+    [string[]]$Disabled = @()                            # tool names whose <TOOL>__INSTALL is false
   )
   $wanted = @{}
+  $conflicts = @()
   foreach ($name in $Selected) { $wanted[$name] = "selected" }
   foreach ($entry in ($Catalog | Where-Object { $wanted.ContainsKey($_.Name) })) {
     foreach ($dep in $entry.Needs) {
       $depEntry = $Catalog | Where-Object { $_.Name -eq $dep } | Select-Object -First 1
       $depCommand = $depEntry ? $depEntry.Command : $dep
-      if (-not $wanted.ContainsKey($dep) -and -not (& $TestResolvable $depCommand)) { $wanted[$dep] = "dependency" }
+      if ($wanted.ContainsKey($dep) -or (& $TestResolvable $depCommand)) { continue }
+      if ($Disabled -contains $dep) {
+        $conflicts += "$($entry.Name) needs $dep, but $($depEntry.InstallKey)=false and '$depCommand' is not on PATH"
+        continue
+      }
+      $wanted[$dep] = "dependency"
     }
+  }
+  if ($conflicts.Count -gt 0) {
+    throw "Cannot plan the install: $($conflicts -join '; '). Set that key to true in application.properties, name the tool in -Tool, or leave out the tool that needs it."
   }
   return @($Catalog | Where-Object { $wanted.ContainsKey($_.Name) } |
     ForEach-Object { [pscustomobject]@{ Tool = $_; Reason = $wanted[$_.Name] } })
@@ -252,19 +270,19 @@ function Invoke-Verify {
 
 # Interactive dashboard: the configuration this run applies and every
 # tool's status, then one action. Returns @{ Action = install|reinstall|
-# verify|quit; Names }. Numbers run over the whole catalog: main tools
-# first, then "Other installs" (optional, last in $Catalog). I (or A) =
-# all main tools; R asks which tools to reinstall.
+# verify|quit; Names }. Numbers run over the whole catalog: the tools with
+# <TOOL>__INSTALL=true first, then "Other installs" (false). I (or A) =
+# all the first ones; R asks which tools to reinstall.
 function Read-DashboardAction {
-  param([Parameter(Mandatory)][object[]]$Catalog, [Parameter(Mandatory)]$Status)
-  $main = @($Catalog | Where-Object { -not $_.Optional })
-  $other = @($Catalog | Where-Object { $_.Optional })
+  param([Parameter(Mandatory)][object[]]$Catalog, [Parameter(Mandatory)]$Status, [hashtable]$Config)
+  $main = @($Catalog | Where-Object { Test-ToolEnabled -Entry $_ -Config $Config })
+  $other = @($Catalog | Where-Object { -not (Test-ToolEnabled -Entry $_ -Config $Config) })
   $ordered = @($main) + @($other)
   Write-ConfigSummary -RepoRoot $PSScriptRoot
   Write-Log -Tag "bootstrap" -Message "Development tools (status, installed version):"
   Write-StatusTable -Entries $main -Status $Status -Numbered
   if ($other.Count -gt 0) {
-    Write-Log -Tag "bootstrap" -Message "Other installs (not included in I):"
+    Write-Log -Tag "bootstrap" -Message "Other installs (<TOOL>__INSTALL=false, not included in I nor V; pick them by number):"
     Write-StatusTable -Entries $other -Status $Status -Numbered -Start ($main.Count + 1)
   }
   Write-Log -Tag "bootstrap" -Message "I = install/update all development tools, numbers = install those (e.g. 3,5 7), R = reinstall, V = verify, Q = quit."
@@ -309,8 +327,8 @@ function Test-WindowsLongPaths {
 if ($List) {
   Write-Log -Tag "bootstrap" -Message "Tools (canonical install order):"
   Write-ToolList -Catalog $MenuCatalog
-  Write-Log -Tag "bootstrap" -Message "Other installs (optional: not in -All; pick them in the menu or use -Tool <name>):"
-  Write-ToolList -Catalog @($Catalog | Where-Object { $_.Optional })
+  Write-Log -Tag "bootstrap" -Message "Other installs (<TOOL>__INSTALL=false: not in -All; pick them in the menu or use -Tool <name>):"
+  Write-ToolList -Catalog $OffCatalog
   return
 }
 
@@ -363,12 +381,15 @@ if ($All) {
 } elseif ($Tool) {
   $selected = Resolve-ToolNames -Requested $Tool -Catalog $Catalog
   if ($selected.Count -eq 0) { throw "-Tool was given but no tool names were found in it. Use -List to see the valid names." }
+  foreach ($off in @($OffCatalog | Where-Object { $selected -contains $_.Name })) {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "$($off.Name): $($off.InstallKey)=false, installing it anyway because -Tool names it."
+  }
 } else {
   if ($Reinstall) { throw "-Reinstall needs -All or -Tool <name[,name...]> (or pick R in the dashboard)." }
   if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
     throw "No interactive terminal available for the dashboard. Re-run with -All (everything), -Tool <name[,name...]> (see -List) or -Verify."
   }
-  $dashboard = Read-DashboardAction -Catalog $Catalog -Status (Get-CatalogStatus -Catalog $Catalog).Status
+  $dashboard = Read-DashboardAction -Catalog $Catalog -Status (Get-CatalogStatus -Catalog $Catalog).Status -Config $AppConfig
   switch ($dashboard.Action) {
     "quit" {
       Write-Log -Tag "bootstrap" -Message "Quit - nothing installed."
@@ -393,7 +414,7 @@ $HomeDir = Get-HomeDir
 Write-Log -Tag "bootstrap" -Message "Dotfiles repo: $RepoRoot"
 Write-Log -Tag "bootstrap" -Message "pwsh version: $($PSVersionTable.PSVersion)  IsWindows=$IsWindows  IsLinux=$IsLinux  Home=$HomeDir"
 
-$plan = Get-InstallPlan -Selected $selected -Catalog $Catalog -TestResolvable { param($name) [bool](Get-Command $name -ErrorAction SilentlyContinue) }
+$plan = Get-InstallPlan -Selected $selected -Catalog $Catalog -Disabled @($OffCatalog.Name) -TestResolvable { param($name) [bool](Get-Command $name -ErrorAction SilentlyContinue) }
 $planText = ($plan | ForEach-Object { if ($_.Reason -eq "dependency") { "$($_.Tool.Name) (dependency)" } else { $_.Tool.Name } }) -join ", "
 Write-Log -Tag "bootstrap" -Message "Plan: $planText"
 

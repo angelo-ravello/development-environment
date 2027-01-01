@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Herramienta opcional: no está en la `A` del menú ni en `-All`. [RSCode](https://github.com/rokartur/rscode)
+Desactivada por defecto (`RSCODE__INSTALL=false`): no está en la `I` del dashboard ni en `-All`, salvo que pongas `RSCODE__INSTALL=true` en `application.properties`. [RSCode](https://github.com/rokartur/rscode)
 es VS Code 1.151 con la interfaz de Electron reemplazada por un único proceso
 nativo en Rust dibujado con GPUI (el framework de interfaz de Zed); las
 extensiones corren sin cambios en un extension host de Bun, y los webviews

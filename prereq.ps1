@@ -125,6 +125,7 @@ $ToolPinKeys = @("RUST__VERSION", "RUST__TARGETS", "RUST__BUILD_TOOLS", "NODE__V
 function Get-ToolVersionError {
   param([string]$Key, [string]$Value)
   $v = ([string]$Value).Trim()
+  if ((Test-InstallKey -Key $Key) -and $v -notmatch '^(?i:true|false)$') { return "'$v' must be true or false" }
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
   if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Node.js version like 26.15.1, or empty" }
@@ -142,19 +143,28 @@ function Test-VersionPinKey {
   param([string]$Key)
   return ($Key -cmatch '^[A-Z0-9_]+__([A-Z0-9_]*_)?VERSION$') -and (@("RUST__VERSION", "NODE__VERSION") -notcontains $Key)
 }
+# Install switches (<TOOL>__INSTALL = true/false): every one defaults.properties
+# has - required true/false, validated, kept when saving, not asked by "e"
+# (copy of lib/common.ps1's Test-InstallKey).
+function Test-InstallKey {
+  param([string]$Key)
+  return ($Key -cmatch '^[A-Z0-9_]+__INSTALL$')
+}
 $VersionKeys = @()
+$InstallKeys = @()
 $DefaultKeyOrder = @()
 $defaultsFileForKeys = Join-Path $PSScriptRoot "defaults.properties"
 if (Test-Path -LiteralPath $defaultsFileForKeys) {
   $DefaultKeyOrder = @(Get-Content -LiteralPath $defaultsFileForKeys | ForEach-Object { if ($_ -match '^\s*([A-Za-z0-9_]+__[A-Za-z0-9_]+)\s*=') { $Matches[1] } } | Select-Object -Unique)
   $VersionKeys = @($DefaultKeyOrder | Where-Object { Test-VersionPinKey -Key $_ })
+  $InstallKeys = @($DefaultKeyOrder | Where-Object { Test-InstallKey -Key $_ })
 }
-$OptionalKeys = $OptionalKeys + $VersionKeys
-$ToolPinKeys = $ToolPinKeys + $VersionKeys
+$OptionalKeys = $OptionalKeys + $VersionKeys + $InstallKeys
+$ToolPinKeys = $ToolPinKeys + $VersionKeys + $InstallKeys
 # In defaults.properties order (grouped by tool), then any other known key.
 $knownSet = $RequiredKeys + $OptionalKeys
 $KnownKeys = @($DefaultKeyOrder | Where-Object { $knownSet -contains $_ }) + @($knownSet | Where-Object { $DefaultKeyOrder -notcontains $_ })
-$EditKeys = @($KnownKeys | Where-Object { $VersionKeys -notcontains $_ })
+$EditKeys = @($KnownKeys | Where-Object { ($VersionKeys -notcontains $_) -and ($InstallKeys -notcontains $_) })
 
 # Parses a JAVA__VERSIONS value ("8, 11,17") into a sorted, de-duplicated
 # int[]; $null when empty or when any entry is not a positive integer.
@@ -288,6 +298,7 @@ function Read-ConfigSettings {
         "RUST__VERSION" { "exact Rust version to pin, e.g. 1.101.0; empty = latest" }
         "RUST__TARGETS" { "extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none" }
         { Test-VersionPinKey -Key $_ } { "exact version to pin, e.g. 1.2.3; empty = latest" }
+        { Test-InstallKey -Key $_ } { "true or false: install this tool with -All / the dashboard's I" }
         "RUST__BUILD_TOOLS" { "auto, msvc or gnu: MSVC when installed or when you are an administrator (auto), else GNU + WinLibs GCC; empty = auto" }
         default { "exact Node.js version to pin, e.g. 26.15.1; empty = newest LTS" }
       }

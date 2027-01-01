@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Herramienta opcional: no está en el menú ni en `-All`. Instálala con
+Desactivada por defecto (`KUBECTL__INSTALL=false`): no está en la `I` del dashboard ni en `-All`, salvo que pongas `KUBECTL__INSTALL=true` en `application.properties`. Instálala con
 `pwsh ./main.ps1 -Tool kubectl` (para AKS también `azure-cli`:
 `-Tool azure-cli,kubectl`). Instala `kubectl` y Azure `kubelogin` (el plugin
 de credenciales que necesitan los clústeres AKS con Microsoft Entra ID) con

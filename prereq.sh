@@ -105,12 +105,20 @@ is_version_pin() {
   case "$1" in RUST__VERSION|NODE__VERSION) return 1 ;; esac
   printf '%s' "$1" | grep -qE '^[A-Z0-9_]+__([A-Z0-9_]*_)?VERSION$'
 }
+# Install switches (<TOOL>__INSTALL = true/false): every one defaults.properties
+# has - required true/false, validated, kept when saving, not asked by "e"
+# (copy of lib/common.ps1's Test-InstallKey).
+is_install_switch() {
+  printf '%s' "$1" | grep -qE '^[A-Z0-9_]+__INSTALL$'
+}
 DEFAULT_KEY_ORDER=""
 [ -f "$DEFAULTS_FILE" ] && DEFAULT_KEY_ORDER="$( { grep -oE '^[[:space:]]*[A-Za-z0-9_]+__[A-Za-z0-9_]+[[:space:]]*=' "$DEFAULTS_FILE" || true; } | tr -d ' \t\r=' | awk '!seen[$0]++' | paste -sd' ' -)"
 VERSION_KEYS=""
 for key in $DEFAULT_KEY_ORDER; do if is_version_pin "$key"; then VERSION_KEYS="$VERSION_KEYS $key"; fi; done
+INSTALL_KEYS=""
+for key in $DEFAULT_KEY_ORDER; do if is_install_switch "$key"; then INSTALL_KEYS="$INSTALL_KEYS $key"; fi; done
 EDIT_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
-OPTIONAL_KEYS="$OPTIONAL_KEYS$VERSION_KEYS"
+OPTIONAL_KEYS="$OPTIONAL_KEYS$VERSION_KEYS$INSTALL_KEYS"
 # In defaults.properties order (grouped by tool), then any other known key.
 KNOWN_SET=" $REQUIRED_KEYS $OPTIONAL_KEYS "
 ALL_KEYS=""
@@ -120,7 +128,9 @@ ALL_KEYS="${ALL_KEYS# }"
 
 tool_version_error() {
   # $1 = key, $2 = value. Prints an error for a non-empty, malformed version
-  # pin (RUST__VERSION / NODE__VERSION = an exact x.y.z); nothing when fine.
+  # pin (RUST__VERSION / NODE__VERSION = an exact x.y.z) or an install switch
+  # that is not true/false (empty included); nothing when fine.
+  case "$1" in *__INSTALL) printf '%s' "$2" | grep -qiE '^(true|false)$' || printf "'%s' must be true or false" "$2"; return 0 ;; esac
   [ -z "$2" ] && return 0
   case "$1" in
     RUST__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Rust version like 1.101.0, or empty" "$2" ;;
@@ -290,9 +300,11 @@ ask_setting() {
         msg="$(local_paths_error "$key" "$ANSWER")"
         if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
         return 0 ;;
-      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION)
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION|*__INSTALL)
         # Optional: Enter = the shown default (empty when none), "-" clears it.
-        if is_version_pin "$key"; then
+        if is_install_switch "$key"; then
+          ask "$key (true or false: install this tool with -All / the dashboard's I; Enter = keep)" "$default"
+        elif is_version_pin "$key"; then
           ask "$key (optional: exact version to pin, e.g. 1.2.3; empty = latest; Enter = keep, - clears)" "$default"
         elif [ "$key" = RUST__BUILD_TOOLS ]; then
           ask "RUST__BUILD_TOOLS (optional: auto, msvc or gnu - only used on Windows; empty = auto; Enter = keep, - clears)" "$default"
@@ -423,7 +435,7 @@ default_for() {
   local key="$1" value
   value="$(get_config_value "$key")"
   case "$key" in
-    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION) ;;   # optional: as is
+    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION|*__INSTALL) ;;   # optional: as is
     GIT__NAME)  [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.name 2>/dev/null || true)" ;;
     GIT__EMAIL) [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.email 2>/dev/null || true)" ;;
     GIT__SSL_VERIFY)
@@ -452,7 +464,7 @@ invalid_keys() {
     value="$(get_config_value "$key")"
     case "$key" in
       FOLDER__SHORTCUTS) [ -n "$(shortcuts_error "$value")" ] && out="$out $key" ;;
-      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION|*_VERSION|*__INSTALL) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
       *) [ -n "$(local_paths_error "$key" "$value")" ] && out="$out $key" ;;
     esac
   done

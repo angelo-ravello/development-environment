@@ -1092,6 +1092,13 @@ function Test-AppConfigComplete {
   foreach ($key in @($layers.Local.Keys | Where-Object { (Test-VersionPinKey -Key $_) -and -not $layers.Defaults.ContainsKey($_) })) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: $key is not a known pin (no such key in defaults.properties) and is ignored - check the spelling."
   }
+  # <TOOL>__INSTALL switches: true or false, case-insensitive.
+  foreach ($key in @($config.Keys | Where-Object { Test-InstallKey -Key $_ } | Sort-Object)) {
+    if (([string]$config[$key]).Trim() -notmatch '^(?i:true|false)$') { $bad += "$key (must be true or false)" }
+  }
+  foreach ($key in @($layers.Local.Keys | Where-Object { (Test-InstallKey -Key $_) -and -not $layers.Defaults.ContainsKey($_) })) {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: $key is not a known install switch (no such key in defaults.properties) and is ignored - check the spelling."
+  }
   foreach ($key in @($layers.Local.Keys | Where-Object { $_ -clike "VERSION__*" })) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: $key is ignored - pins are now named <TOOL>__VERSION (e.g. VERSION__FD -> FD__VERSION, see defaults.properties). Rename it, or re-run prereq to rewrite the file."
   }
@@ -1589,7 +1596,7 @@ function Import-ToolCatalog {
   if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
   if (-not $Path) { $Path = Join-Path $RepoRoot "catalog.psd1" }
   $data = Import-PowerShellDataFile -LiteralPath $Path
-  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Optional", "Command", "Pin", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments", "MiseTools")
+  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Command", "Pin", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments", "MiseTools")
   $pinsPath = Join-Path $RepoRoot "pins.psd1"
   $pinNames = if (Test-Path -LiteralPath $pinsPath) { @((Import-PowerShellDataFile -LiteralPath $pinsPath).Keys) } else { @() }
   $declarativeOnly = @("Env", "Sync", "Note")
@@ -1597,7 +1604,10 @@ function Import-ToolCatalog {
   $problems = [System.Collections.Generic.List[string]]::new()
   $entries = [System.Collections.Generic.List[object]]::new()
   $seen = @{}
-  $sawOptional = $false
+  # Every non-hard entry has a <NAME>__INSTALL key in defaults.properties
+  # (checked when that file exists; fixture repos may have none).
+  $defaultsPath = Join-Path $RepoRoot "defaults.properties"
+  $defaultKeys = if (Test-Path -LiteralPath $defaultsPath) { @((Read-PropertiesFile -Path $defaultsPath).Keys) } else { $null }
   $index = 0
   foreach ($raw in @($data.Tools)) {
     $index++
@@ -1613,8 +1623,11 @@ function Import-ToolCatalog {
     }
     if ($raw.Pin -and $pinNames -notcontains $raw.Pin) { $problems.Add("$label has Pin '$($raw.Pin)', which pins.psd1 does not have") }
     if ($raw.Pin -and $raw.ContainsKey("Command") -and -not $raw.Command) { $problems.Add("$label has a Pin but no Command to read the version from") }
-    $optional = [bool]$raw.Optional
-    if ($optional) { $sawOptional = $true } elseif ($sawOptional) { $problems.Add("$label is not optional but comes after an optional entry (optional entries go last)") }
+    $installKey = if ($raw.Hard) { "" } else { Get-InstallKey -Name $raw.Name }
+    if ($null -ne $defaultKeys) {
+      if ($installKey -and $defaultKeys -notcontains $installKey) { $problems.Add("$label has no $installKey in defaults.properties (true or false)") }
+      if (-not $installKey -and $defaultKeys -contains (Get-InstallKey -Name $raw.Name)) { $problems.Add("$label is Hard (always installed) but defaults.properties has $(Get-InstallKey -Name $raw.Name)") }
+    }
     $mise = @($raw.Mise | Where-Object { $_ })
     $declarative = $mise.Count -gt 0
     if ($declarative) {
@@ -1640,7 +1653,7 @@ function Import-ToolCatalog {
         Needs       = @($raw.Needs | Where-Object { $_ })
         Platform    = $platform
         Hard        = [bool]$raw.Hard
-        Optional    = $optional
+        InstallKey  = $installKey
         Command     = if ($raw.ContainsKey("Command")) { [string]$raw.Command } else { [string]$raw.Name }
         Pin         = [string]$raw.Pin
         Declarative = $declarative
@@ -1787,6 +1800,31 @@ function Invoke-MiseReinstall {
   }
 }
 
+# --- Install switches (<TOOL>__INSTALL in defaults.properties / application.properties)
+# The install switch of a catalog entry: <NAME>__INSTALL (upper case,
+# non-alphanumerics -> "_"). Hard entries (mise, git) have none: always on.
+function Get-InstallKey {
+  param([Parameter(Mandatory)][string]$Name)
+  return ($Name.ToUpperInvariant() -replace '[^A-Z0-9]', '_') + "__INSTALL"
+}
+
+# $true for an install switch key (<TOOL>__INSTALL; WINDOWS__INSTALL_DIR is
+# not one). Duplicated in prereq.ps1 / prereq.sh.
+function Test-InstallKey {
+  param([AllowEmptyString()][string]$Key)
+  return ($Key -cmatch '^[A-Z0-9_]+__INSTALL$')
+}
+
+# $true when -All / the dashboard's I include this entry: a Hard entry, or
+# its <NAME>__INSTALL is not "false" (case-insensitive). A missing key counts
+# as true (Import-ToolCatalog makes defaults.properties list every one;
+# Test-AppConfigComplete rejects values other than true/false).
+function Test-ToolEnabled {
+  param([Parameter(Mandatory)]$Entry, [hashtable]$Config)
+  if ($Entry.Hard -or -not $Entry.InstallKey) { return $true }
+  if (-not $Config) { $Config = Get-AppConfig }
+  return (([string]$Config[$Entry.InstallKey]).Trim() -ine "false")
+}
 # --- Version pins (<TOOL>__VERSION in defaults.properties / application.properties)
 # The pin key of a catalog entry's mise spec: <NAME>__VERSION for the first
 # spec, <NAME>__<LAST SEGMENT>_VERSION for the others (kubectl's second spec
