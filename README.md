@@ -40,6 +40,7 @@ for that; it was removed - see "Why no external tool" below.)
 | `ripgrep`                  | `mise use --global ripgrep` (`rg`, Neovim's grep pickers and grug-far)                                                                                                                                                                                                                                                                                                                                     | via mise                                                       | via mise                            |
 | `fd`                       | `mise use --global fd` (Neovim's file pickers)                                                                                                                                                                                                                                                                                                                                                             | via mise                                                       | via mise                            |
 | `rumdl`                    | `mise use --global rumdl` (aligns markdown tables: `<leader>cT` in Neovim, `rumdl fmt` in this repo)                                                                                                                                                                                                                                                                                                       | via mise                                                       | via mise                            |
+| `jq`                       | `mise use --global jq` (JSON processor: `jq .key file.json`; Claude Code hooks read their JSON input with it)                                                                                                                                                                                                                                                                                              | via mise                                                       | via mise                            |
 | `d2`                       | `mise use --global d2` (D2 diagram language: `d2 file.d2 file.svg`; this repo's docs draw diagrams with it)                                                                                                                                                                                                                                                                                                | via mise                                                       | via mise                            |
 | `neovim` + `LazyVim`       | `mise use --global neovim` + clone/update [LazyVim/starter](https://github.com/LazyVim/starter) (see below)                                                                                                                                                                                                                                                                                                | via mise                                                       | via mise                            |
 | `azure-cli`                | `mise use --global azure-cli` (portable release, bundled Python) - login/proxy/certificate guide in [`azure-cli/README.md`](azure-cli/README.md)                                                                                                                                                                                                                                                           | via mise                                                       | via mise                            |
@@ -282,13 +283,13 @@ start/finish/elapsed lines.
       `http.schannelCheckRevoke`). An existing `.curlrc` is kept; only that
       line is added.
    2. **mise** - a *hard* dependency: atac/gh/python/rust/zig/java/maven/
-      fzf/zoxide/yazi/nav/tmux/lazygit/lazysql/tree-sitter/rumdl/d2/neovim all need it. If this stage
+      fzf/zoxide/yazi/nav/tmux/lazygit/lazysql/tree-sitter/rumdl/jq/d2/neovim all need it. If this stage
       fails, the whole run aborts immediately instead of limping through
       stages that can't possibly work without it.
    3. **git** - also hard: neovim (and tmux's plugins) need `git` on PATH
       to clone/update.
    4. **fonts, windows-terminal, atac, gh, python, rust, zig, java,
-      maven, fzf, zoxide, yazi, nav, tmux, lazygit, lazysql, tree-sitter, node, ripgrep, fd, rumdl, d2, neovim**, in that order -
+      maven, fzf, zoxide, yazi, nav, tmux, lazygit, lazysql, tree-sitter, node, ripgrep, fd, rumdl, jq, d2, neovim**, in that order -
       *soft* stages: a failure here is logged and the run keeps going,
       since none of these block each other. `windows-terminal` and `nav` no-op on
       Linux and `tmux` no-ops on Windows (no native build - Windows Terminal's
@@ -650,7 +651,7 @@ network calls and notices. Checked against each tool's own source/docs.
 | LazyVim (lazy.nvim)           | `git fetch` of every plugin at startup and hourly                                                                                         | `checker = { enabled = false }`; use `:Lazy check` / `:Lazy update`                                                                                                                                                    |
 
 No telemetry or update check found in: git (portable), fzf, zoxide, yazi,
-tmux, atac, kubectl, Azure kubelogin, Node.js, ripgrep, fd, rumdl (only `rumdl vscode` checks for updates; nothing here runs it), d2, Neovim, rustup/cargo, zig, Maven. jdtls telemetry is opt-in and off by
+tmux, atac, kubectl, Azure kubelogin, Node.js, ripgrep, fd, rumdl (only `rumdl vscode` checks for updates; nothing here runs it), jq, d2, Neovim, rustup/cargo, zig, Maven. jdtls telemetry is opt-in and off by
 default. Windows Terminal has no app-level setting: it follows the Windows
 diagnostic data setting.
 

@@ -87,6 +87,10 @@
     # rumdl (aqua:rvben/rumdl): MD060 table alignment only; no telemetry,
     # its only update check is `rumdl vscode`, which nothing here runs.
     @{ Name = 'rumdl'; Needs = @('mise'); Description = 'rumdl: aligns markdown tables (<leader>cT in Neovim)'; Mise = @('rumdl') }
+    # jq (registry jq = aqua:jqlang/jq, checksum-verified asset): JSON on the
+    # command line; Claude Code hooks parse their JSON input with it. No network
+    # access at all, so nothing to turn off.
+    @{ Name = 'jq'; Needs = @('mise'); Description = 'jq JSON processor (jq .key file.json)'; Mise = @('jq') }
     # d2 (registry d2 = aqua:d2lang/d2): diagram language; renders .d2 to SVG
     # (PNG/PDF export downloads a headless browser on first use). No telemetry
     # or update check in its source at v0.12.2; its only network access is
