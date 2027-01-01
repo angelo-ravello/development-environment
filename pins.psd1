@@ -7,12 +7,17 @@
 # against the one the publisher shows (GitHub lists a sha256 digest per
 # release asset), then update Version, Url and Sha256 together.
 @{
-  # Git for Windows, portable self-extracting archive (git/install.ps1, only
-  # when no git is on PATH). Extracted with its own -y -o<dir> switches.
+  # Git for Windows, portable self-extracting archive (git/install.ps1).
+  # Extracted with its own -y -o<dir> switches. A PortableGit already in
+  # <InstallDir>/git at another version is replaced by this one; a git
+  # installed some other way is left alone (the status shows DRIFT).
+  # Version = the asset's numbering: git 2.56.1.windows.2 -> 2.56.1.2.
+  # Windows only: Linux git comes from apt.
   PortableGit = @{
-    Version = '2.56.1.2'
-    Url     = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe'
-    Sha256  = '61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391'
+    Platform = 'windows'
+    Version  = '2.56.1.2'
+    Url      = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe'
+    Sha256   = '61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391'
   }
 
   # mise itself (mise/install.ps1). Version is used on both OSes: a new

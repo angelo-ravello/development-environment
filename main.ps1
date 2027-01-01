@@ -185,8 +185,18 @@ function Get-CatalogStatus {
   $mise = Get-MiseGlobalTools
   $config = Get-AppConfig
   $resolve = { param($name) (Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+  $commandVersion = { param($path) ConvertTo-PinVersion ((& $path --version 2>$null) -join "`n") }
   $map = [ordered]@{}
-  foreach ($entry in $Catalog) { $map[$entry.Name] = Get-ToolStatus -Entry $entry -MiseTools $mise -ResolveCommand $resolve -Pins (Get-EntryPins -Entry $entry -Config $config) }
+  foreach ($entry in $Catalog) {
+    # A pins.psd1 pin applies on its Platform only (PortableGit: Windows;
+    # Linux git comes from apt, whatever version the distribution ships).
+    $pinned = $null
+    if ($entry.Pin) {
+      $pin = Get-Pin -Name $entry.Pin
+      if ($pin.Platform -eq "all" -or ($pin.Platform -eq "windows" -and $IsWindows) -or ($pin.Platform -eq "linux" -and $IsLinux)) { $pinned = $pin.Version }
+    }
+    $map[$entry.Name] = Get-ToolStatus -Entry $entry -MiseTools $mise -ResolveCommand $resolve -Pins (Get-EntryPins -Entry $entry -Config $config) -PinnedVersion $pinned -CommandVersion $commandVersion
+  }
   return [pscustomobject]@{ Mise = $mise; Status = $map }
 }
 

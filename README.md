@@ -117,13 +117,13 @@ from `defaults.properties` with your overrides, each marked `default` or
 `override`), then every tool with a number, its status and its installed
 version:
 
-| Status    | Meaning                                                                               |
-| --------- | ------------------------------------------------------------------------------------- |
-| `OK`      | Installed (mise has it, and its command is on PATH)                                   |
-| `MISSING` | Not in mise's global config, not installed, or its command is not on PATH             |
-| `DRIFT`   | Installed, but not the version pinned in `VERSION__<TOOL>`: the next install fixes it |
-| `N/A`     | Nothing to check (fonts, settings-only stages)                                        |
-| `SKIP`    | For the other OS                                                                      |
+| Status    | Meaning                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------- |
+| `OK`      | Installed (mise has it, and its command is on PATH)                                                                  |
+| `MISSING` | Not in mise's global config, not installed, or its command is not on PATH                                            |
+| `DRIFT`   | Installed, but not the version pinned in `VERSION__<TOOL>` (git and mise: in `pins.psd1`): the next install fixes it |
+| `N/A`     | Nothing to check (fonts, settings-only stages)                                                                       |
+| `SKIP`    | For the other OS                                                                                                     |
 
 A line `-> <command> resolves to ..., not mise's` under a tool means another
 copy (winget, scoop, a manual install) comes first on PATH. Then pick one
@@ -211,7 +211,12 @@ exact version, URL and SHA-256 of PortableGit, mise itself, the
 JetBrainsMono Nerd Font and WinLibs GCC. A file whose hash differs is
 deleted and nothing is extracted. An existing mise is moved to the pinned
 version with `mise self-update <version>` (it checks the release
-signature), never to "latest". To bump one, take the new asset's `sha256`
+signature), never to "latest", and a PortableGit in `INSTALL_DIR\git` at
+another version is replaced by the pinned one (extracted next to it, then
+swapped, so a failed download leaves the working git alone). A git
+installed some other way (the Git for Windows installer) is never
+replaced. `-Verify` and the dashboard show `DRIFT` when `git` or `mise`
+report a version other than the pin. To bump one, take the new asset's `sha256`
 digest from its GitHub release page and change Version, Url and Sha256
 together. Two downloads stay unpinned on purpose, because they update
 themselves: JetBrains Toolbox (checked against the SHA-256 JetBrains

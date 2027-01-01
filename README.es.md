@@ -120,13 +120,13 @@ El dashboard muestra primero la configuración que aplica esta ejecución
 `default` u `override`) y después cada herramienta con un número, su estado
 y su versión instalada:
 
-| Estado    | Significado                                                                                     |
-| --------- | ----------------------------------------------------------------------------------------------- |
-| `OK`      | Instalada (mise la tiene y su comando está en el PATH)                                          |
-| `MISSING` | No está en la config global de mise, no está instalada o su comando no está en el PATH          |
-| `DRIFT`   | Instalada, pero no en la versión fijada en `VERSION__<TOOL>`: la próxima instalación lo corrige |
-| `N/A`     | No hay nada que verificar (fuentes, etapas que solo escriben configuración)                     |
-| `SKIP`    | Es para el otro SO                                                                              |
+| Estado    | Significado                                                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `OK`      | Instalada (mise la tiene y su comando está en el PATH)                                                                       |
+| `MISSING` | No está en la config global de mise, no está instalada o su comando no está en el PATH                                       |
+| `DRIFT`   | Instalada, pero no en la versión fijada en `VERSION__<TOOL>` (git y mise: en `pins.psd1`): la próxima instalación lo corrige |
+| `N/A`     | No hay nada que verificar (fuentes, etapas que solo escriben configuración)                                                  |
+| `SKIP`    | Es para el otro SO                                                                                                           |
 
 Una línea `-> <command> resolves to ..., not mise's` debajo de una
 herramienta significa que otra copia (winget, scoop, una instalación manual)
@@ -225,7 +225,12 @@ guarda la versión exacta, la URL y el SHA-256 de PortableGit, de mise, de
 la fuente JetBrainsMono Nerd Font y de WinLibs GCC. Un archivo cuyo hash no
 coincide se borra y no se extrae nada. Un mise ya instalado pasa a la
 versión fijada con `mise self-update <version>` (verifica la firma de la
-release), nunca a "la última". Para subir una, toma el digest `sha256` del
+release), nunca a "la última", y una PortableGit en `INSTALL_DIR\git` en
+otra versión se reemplaza por la fijada (se extrae al lado y luego se
+intercambia, así que una descarga fallida no toca el git que funciona). Un
+git instalado de otra forma (el instalador de Git for Windows) nunca se
+reemplaza. `-Verify` y el dashboard muestran `DRIFT` cuando `git` o `mise`
+reportan otra versión que la fijada. Para subir una, toma el digest `sha256` del
 nuevo archivo en su página de release de GitHub y cambia Version, Url y
 Sha256 juntos. Dos descargas quedan sin fijar a propósito, porque se
 actualizan solas: JetBrains Toolbox (verificado contra el SHA-256 que

@@ -722,7 +722,20 @@ function Get-Pin {
   $pin = $pins[$Name]
   foreach ($field in @("Version", "Url", "Sha256")) { if (-not $pin[$field]) { throw "pins.psd1 '$Name' has no $field" } }
   if ($pin.Sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw "pins.psd1 '$Name' Sha256 is not a SHA-256 hex string" }
-  return [pscustomobject]@{ Name = $Name; Version = [string]$pin.Version; Url = [string]$pin.Url; Sha256 = ([string]$pin.Sha256).ToLowerInvariant() }
+  $platform = if ($pin.Platform) { [string]$pin.Platform } else { "all" }
+  if (@("all", "windows", "linux") -notcontains $platform) { throw "pins.psd1 '$Name' has Platform '$platform' (expected all, windows or linux)" }
+  return [pscustomobject]@{ Name = $Name; Version = [string]$pin.Version; Url = [string]$pin.Url; Sha256 = ([string]$pin.Sha256).ToLowerInvariant(); Platform = $platform }
+}
+
+# The version a pins.psd1 entry compares against, taken from a tool's
+# `--version` output: Git for Windows "git version 2.56.1.windows.2" ->
+# "2.56.1.2" (the PortableGit asset numbering), otherwise the first dotted
+# number ("2026.12.9 windows-x64 (...)" -> "2026.12.9"). $null when none.
+function ConvertTo-PinVersion {
+  param([AllowEmptyString()][string]$Text)
+  if ($Text -match '(\d+(?:\.\d+)+)\.windows\.(\d+)') { return "$($Matches[1]).$($Matches[2])" }
+  if ($Text -match '(\d+(?:\.\d+)+)') { return $Matches[1] }
+  return $null
 }
 
 # Downloads a pinned file into DownloadsDir and returns its path, only once
@@ -1509,7 +1522,9 @@ function Import-ToolCatalog {
   if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
   if (-not $Path) { $Path = Join-Path $RepoRoot "catalog.psd1" }
   $data = Import-PowerShellDataFile -LiteralPath $Path
-  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Optional", "Command", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments", "MiseTools")
+  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Optional", "Command", "Pin", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments", "MiseTools")
+  $pinsPath = Join-Path $RepoRoot "pins.psd1"
+  $pinNames = if (Test-Path -LiteralPath $pinsPath) { @((Import-PowerShellDataFile -LiteralPath $pinsPath).Keys) } else { @() }
   $declarativeOnly = @("Env", "Sync", "Note")
   $scriptedOnly = @("Folder", "Script", "Arguments", "MiseTools")
   $problems = [System.Collections.Generic.List[string]]::new()
@@ -1529,6 +1544,8 @@ function Import-ToolCatalog {
     foreach ($dep in @($raw.Needs)) {
       if ($dep -and -not $seen.ContainsKey($dep)) { $problems.Add("$label needs '$dep', which is not an EARLIER entry") }
     }
+    if ($raw.Pin -and $pinNames -notcontains $raw.Pin) { $problems.Add("$label has Pin '$($raw.Pin)', which pins.psd1 does not have") }
+    if ($raw.Pin -and $raw.ContainsKey("Command") -and -not $raw.Command) { $problems.Add("$label has a Pin but no Command to read the version from") }
     $optional = [bool]$raw.Optional
     if ($optional) { $sawOptional = $true } elseif ($sawOptional) { $problems.Add("$label is not optional but comes after an optional entry (optional entries go last)") }
     $mise = @($raw.Mise | Where-Object { $_ })
@@ -1558,6 +1575,7 @@ function Import-ToolCatalog {
         Hard        = [bool]$raw.Hard
         Optional    = $optional
         Command     = if ($raw.ContainsKey("Command")) { [string]$raw.Command } else { [string]$raw.Name }
+        Pin         = [string]$raw.Pin
         Declarative = $declarative
         Mise        = $mise
         Env         = if ($raw.Env -is [hashtable]) { $raw.Env } else { @{} }
@@ -1641,13 +1659,18 @@ function Get-MiseGlobalTools {
 #   MISSING a mise tool it owns is not in mise's global config or not
 #           installed, or its Command is not on PATH;
 #   DRIFT   installed, but not the version pinned in -Pins (mise key ->
-#           version, from the VERSION__ keys): the next install fixes it;
+#           version, from the VERSION__ keys), or - for an entry with a
+#           Pin (pins.psd1: git, mise) - its Command reports another
+#           version than -PinnedVersion: the next install fixes it (git:
+#           only this repo's PortableGit, see git/install.ps1);
 #   N/A     nothing to check (no Command and no mise tools: fonts, settings);
 #   OK      otherwise. Detail notes a Command found outside mise (another
 #           copy that shadows or replaces mise's).
 # -ResolveCommand gets a command name and returns its path, or $null.
+# -CommandVersion gets that path and returns its version (ConvertTo-PinVersion
+# of its `--version`), or $null; only called for an entry with a Pin.
 function Get-ToolStatus {
-  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{}, [Parameter(Mandatory)][scriptblock]$ResolveCommand, [hashtable]$Pins = @{}, [bool]$IsWindowsHost = $IsWindows, [bool]$IsLinuxHost = $IsLinux)
+  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{}, [Parameter(Mandatory)][scriptblock]$ResolveCommand, [hashtable]$Pins = @{}, [string]$PinnedVersion, [scriptblock]$CommandVersion, [bool]$IsWindowsHost = $IsWindows, [bool]$IsLinuxHost = $IsLinux)
   $status = { param($s, $v, $d) [pscustomobject]@{ Name = $Entry.Name; Status = $s; Version = $v; Detail = $d } }
   if (($Entry.Platform -eq "windows" -and -not $IsWindowsHost) -or ($Entry.Platform -eq "linux" -and -not $IsLinuxHost)) {
     return (& $status "SKIP" "" "$($Entry.Platform) only")
@@ -1668,6 +1691,11 @@ function Get-ToolStatus {
     $path = & $ResolveCommand $Entry.Command
     if (-not $path) { $problems += "$($Entry.Command) not on PATH" }
     elseif (@($Entry.MiseTools).Count -gt 0 -and "$path" -notmatch '[\\/]mise[\\/]') { $detail = "$($Entry.Command) resolves to $path, not mise's" }
+    if ($path -and $Entry.Pin -and $PinnedVersion -and $CommandVersion) {
+      $have = & $CommandVersion $path
+      if ($have) { $versions += $have }
+      if ($have -ne $PinnedVersion) { $drift += "$($Entry.Command) at $path is $(if ($have) { $have } else { 'of unknown version' }), pinned $PinnedVersion (pins.psd1 $($Entry.Pin))" }
+    }
   } elseif (@($Entry.MiseTools).Count -eq 0) {
     return (& $status "N/A" "" "nothing to check")
   }

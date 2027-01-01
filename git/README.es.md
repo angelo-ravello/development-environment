@@ -6,7 +6,7 @@ Qué configura este repo para git, y soluciones a los errores que ya resuelve. V
 
 ## Cómo lo instala este repo
 
-- `git/install.ps1`: usa `git` si ya está en el PATH; si no, en Windows descarga PortableGit en `WINDOWS__INSTALL_DIR\git` y en Linux usa apt.
+- `git/install.ps1`: en Windows instala PortableGit en la versión fijada en `pins.psd1` (con SHA-256 verificado) en `WINDOWS__INSTALL_DIR\git`, y reemplaza la que ya esté ahí en otra versión. La copia vieja se renombra a `git.old-<time>` y se borra cuando ya no corre desde ella ningún Git Bash ni terminal abierto antes de la actualización. Un git instalado de otra forma (el instalador de Git for Windows) se usa tal cual y nunca se reemplaza; `pwsh ./main.ps1 -Verify -Tool git` muestra `DRIFT` cuando su versión no coincide con la fijada. En Linux se usa el git de la distribución (apt), sin fijar.
 - `Sync-DotLink` despliega `git/gitconfig` en `~/.gitconfig` (el archivo anterior va al directorio de respaldos). Edita el archivo versionado, no `~/.gitconfig`, y después vuelve a ejecutar `pwsh ./main.ps1 -Tool git`.
 - Los valores por máquina van a `~/.gitconfig.local` (no versionado), que `~/.gitconfig` incluye. Lo escribe `git/install.ps1`.
 

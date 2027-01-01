@@ -12,6 +12,9 @@
 #   Command      executable that proves the tool is installed (status,
 #                -Verify) and, for a dependency, that it is already there
 #                (default: Name; '' = the tool has no executable to check).
+#   Pin          name of a pins.psd1 entry (non-mise download) whose Version
+#                `<Command> --version` must report; otherwise the status
+#                and -Verify show DRIFT (checked only on the pin's Platform).
 #   Mise         DECLARATIVE tool: mise specs, each run as
 #                `mise use --global <spec>` (registry short name, aqua:...,
 #                github:...). No install.ps1 at all.
@@ -29,8 +32,8 @@
 # An entry is declarative when it has Mise, otherwise scripted.
 @{
   Tools = @(
-    @{ Name = 'mise'; Hard = $true; Description = 'Tool/version manager; installs most tools below' }
-    @{ Name = 'git'; Hard = $true; Description = 'Portable Git (apt on Linux)' }
+    @{ Name = 'mise'; Hard = $true; Pin = 'Mise'; Description = 'Tool/version manager; installs most tools below' }
+    @{ Name = 'git'; Hard = $true; Pin = 'PortableGit'; Description = 'Portable Git (apt on Linux)' }
     @{ Name = 'fonts'; Command = ''; Description = 'JetBrainsMono Nerd Font, per-user' }
     @{ Name = 'windows-terminal'; Platform = 'windows'; Command = ''; Description = 'Windows Terminal settings and keybindings' }
 

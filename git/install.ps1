@@ -84,24 +84,19 @@ function Set-GitSslVerify {
   }
 }
 
-if (Get-Command git -ErrorAction SilentlyContinue) {
-  Write-Log -Tag "git" -Message "Already available: $(git --version)"
-} elseif ($IsWindows) {
-  $destDir = Join-Path $paths.InstallDir "git"
-  $gitExe = Join-Path $destDir "cmd" "git.exe"
-
-  Write-Log -Tag "git" -Message "Target executable: $gitExe"
-
-  $pin = Get-Pin -Name "PortableGit"
-  $sfx = Save-PinnedDownload -Pin $pin -DownloadsDir $paths.DownloadsDir -TimeoutSec 300 -Tag "git"
-  New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+# Downloads the pinned PortableGit (pins.psd1, SHA-256 checked) and extracts
+# it into $DestDir, which must not exist yet or be empty.
+function Install-PortableGit {
+  param([Parameter(Mandatory)][string]$DestDir, [Parameter(Mandatory)]$Pin)
+  $sfx = Save-PinnedDownload -Pin $Pin -DownloadsDir $paths.DownloadsDir -TimeoutSec 300 -Tag "git"
+  New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
 
   # Self-extracting 7z archive: -y = assume yes, -o<dir> = output dir (no
   # space). Guarded with a timeout: a stuck/hung SFX process would
   # otherwise block this script forever with no visible error.
   Write-Log -Tag "external" -Message "STARTING PortableGit self-extraction (timeout 120s)"
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
-  $proc = Start-Process -FilePath $sfx -ArgumentList "-y", "-o$destDir" -PassThru -WindowStyle Hidden
+  $proc = Start-Process -FilePath $sfx -ArgumentList "-y", "-o$DestDir" -PassThru -WindowStyle Hidden
   if (-not $proc.WaitForExit(120000)) {
     $proc | Stop-Process -Force
     throw "PortableGit self-extraction did not finish within 120s - aborted"
@@ -114,13 +109,88 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   # Files\Git" install path and fail with "Permission denied" when
   # portable - that's expected and harmless, cmd\git.exe still works.
   Write-Log -Tag "git" -Message "Running post-install.bat"
-  Push-Location $destDir
+  Push-Location $DestDir
   try { & ".\post-install.bat" 2>&1 | Out-Null } catch { }
   Pop-Location
+}
 
-  Add-UserPath (Join-Path $destDir "cmd")
-  Write-Log -Tag "git" -Message "Verifying installation"
-  & $gitExe --version
+# Deletes the old copies Update-PortableGit leaves behind (<dir>.old-<time>)
+# once nothing runs from them any more; one still in use stays, logged.
+function Remove-PortableGitLeftovers {
+  param([Parameter(Mandatory)][string]$DestDir)
+  $parent = Split-Path -Parent $DestDir
+  $prefix = (Split-Path -Leaf $DestDir) + ".old-"
+  foreach ($dir in @(Get-ChildItem -LiteralPath $parent -Directory -Filter "$prefix*" -ErrorAction SilentlyContinue)) {
+    try {
+      Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction Stop
+      Write-Log -Tag "git" -Message "Deleted the old PortableGit copy $($dir.FullName)"
+    } catch {
+      Write-Log -Tag "git" -Level "WARN" -Message "Old PortableGit copy $($dir.FullName) is still in use (a Git Bash or terminal started before the upgrade) - it is deleted on a later run: $($_.Exception.Message)"
+    }
+  }
+}
+
+# Replaces the PortableGit in $DestDir with the pinned version. The new one
+# is extracted next to it first (<dir>.new), then the folders are swapped by
+# renaming, so a failed download or extraction leaves the working git alone.
+# Windows allows renaming the folder while a program runs from it (checked:
+# a process started from it keeps running from the renamed folder), but not
+# deleting its files: the old copy is renamed to <dir>.old-<time> and
+# deleted now or, when still in use, by Remove-PortableGitLeftovers on a
+# later run. If even the rename is refused (a handle without delete
+# sharing), the old git is kept and a WARN says what to close. Returns $true
+# when the new version is in place.
+function Update-PortableGit {
+  param([Parameter(Mandatory)][string]$DestDir, [Parameter(Mandatory)]$Pin)
+  $staging = "$DestDir.new"
+  if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+  Install-PortableGit -DestDir $staging -Pin $Pin
+  $oldName = (Split-Path -Leaf $DestDir) + ".old-" + (Get-Date -Format "yyyyMMddHHmmssfff")
+  try {
+    Rename-Item -LiteralPath $DestDir -NewName $oldName -ErrorAction Stop
+  } catch {
+    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Log -Tag "git" -Level "WARN" -Message "Could not replace $DestDir (close Git Bash, terminals and editors using it, then re-run pwsh ./main.ps1 -Tool git): $($_.Exception.Message)"
+    return $false
+  }
+  Rename-Item -LiteralPath $staging -NewName (Split-Path -Leaf $DestDir)
+  Remove-PortableGitLeftovers -DestDir $DestDir
+  return $true
+}
+
+$resolvedGit = (Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if ($IsWindows) {
+  $destDir = Join-Path $paths.InstallDir "git"
+  $gitExe = Join-Path $destDir "cmd" "git.exe"
+  $pin = Get-Pin -Name "PortableGit"
+  Write-Log -Tag "git" -Message "Target executable: $gitExe (pinned PortableGit $($pin.Version))"
+
+  if (Test-Path -LiteralPath $gitExe) {
+    $have = ConvertTo-PinVersion ((& $gitExe --version 2>$null) -join "`n")
+    if ($have -eq $pin.Version) {
+      Write-Log -Tag "git" -Message "OK  PortableGit $have (pinned) already installed"
+      Remove-PortableGitLeftovers -DestDir $destDir
+    } else {
+      Write-Log -Tag "git" -Message "PortableGit $have installed, pinned $($pin.Version) - replacing it"
+      if (Update-PortableGit -DestDir $destDir -Pin $pin) { Write-Log -Tag "git" -Message "Now: $(& $gitExe --version)" }
+    }
+    Add-UserPath (Join-Path $destDir "cmd")
+    if ($resolvedGit -and -not (Get-NormalizedPathEntry $resolvedGit).StartsWith((Get-NormalizedPathEntry $destDir) + "\", [StringComparison]::OrdinalIgnoreCase)) {
+      Write-Log -Tag "git" -Level "WARN" -Message "git resolves to $resolvedGit first on PATH, not this repo's PortableGit - remove that install or its PATH entry"
+    }
+  } elseif ($resolvedGit) {
+    # A git installed some other way (the Git for Windows installer, a
+    # company image): used as it is, never replaced - the status shows
+    # DRIFT when its version differs from the pin.
+    Write-Log -Tag "git" -Message "Already available (not this repo's PortableGit, pin $($pin.Version) not applied): $resolvedGit - $(git --version)"
+  } else {
+    Install-PortableGit -DestDir $destDir -Pin $pin
+    Add-UserPath (Join-Path $destDir "cmd")
+    Write-Log -Tag "git" -Message "Verifying installation"
+    & $gitExe --version
+  }
+} elseif ($resolvedGit) {
+  Write-Log -Tag "git" -Message "Already available: $(git --version)"
 } elseif ($IsLinux) {
   Write-Log -Tag "git" -Message "Not found on PATH - checking for sudo"
   & sudo -n true 2>$null
