@@ -1,37 +1,34 @@
 #Requires -Version 7.0
-# Installs ONE Node.js via mise, pinned to a major line, and removes every
-# other Node version. Runs under pwsh7 on both Windows and Linux.
+# Installs ONE Node.js via mise, pinned to an exact version, and removes
+# every other Node version. Runs under pwsh7 on both Windows and Linux.
 #
 # Needed by Neovim: Mason installs several LazyVim packages from npm
 # (markdownlint-cli2, markdown-toc, pyright) and calls whatever `npm` is on
 # PATH - Mason cannot install Node itself (its registry has no node
 # package; `:checkhealth mason` lists npm as an external requirement).
 #
-# Version: NODE__VERSION in application.properties (optional, a major such
-# as 26). Empty = `lts` (mise core:node resolves it to the newest LTS line).
-# The global config keeps the major (`node@26`), and every run installs that
-# line's newest patch explicitly: `mise use node@26` alone is satisfied by
-# any 26.x already installed and would never move to a newer patch.
+# Version: NODE__VERSION (defaults.properties / application.properties,
+# optional, an exact x.y.z such as 26.15.1). Empty = the newest LTS release at
+# install time (`mise latest node@lts`), pinned as that exact version. The
+# global config gets the exact version (`node@26.15.1`), so a new patch is
+# only picked up by changing NODE__VERSION and re-running this stage.
 #
-# Cleanup: every Node version other than that newest patch is
+# Cleanup: every Node version other than the pinned one is
 # `mise uninstall`ed, after the new one is in place. Global npm CLIs
 # installed with mise's npm: backend are separate mise tools and survive.
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-# --- 1. Resolve the line and its newest patch ---
-$line = Get-ToolVersionPin -Key "NODE__VERSION"
-if (-not $line) {
-  $line = "lts"
-  Write-Log -Tag "node" -Message "NODE__VERSION is empty: following the current LTS line"
+# --- 1. Resolve the exact version ---
+$latest = Get-ToolVersionPin -Key "NODE__VERSION"
+if (-not $latest) {
+  $latest = ((& mise latest "node@lts") | Select-Object -Last 1).Trim()
+  if ($LASTEXITCODE -ne 0 -or $latest -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "mise latest node@lts failed (exit code $LASTEXITCODE, output '$latest')" }
+  Write-Log -Tag "node" -Message "NODE__VERSION is empty: pinning the newest LTS, $latest"
 }
-$latest = ((& mise latest "node@$line") | Select-Object -Last 1).Trim()
-if ($LASTEXITCODE -ne 0 -or $latest -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "mise latest node@$line failed (exit code $LASTEXITCODE, output '$latest')" }
-Write-Log -Tag "node" -Message "Newest node@${line}: $latest"
 
 # --- 2. Install + global default ---
-Invoke-ExternalCommand -Exe "mise" -Arguments @("install", "node@$latest") -Label "mise install node@$latest"
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "node@$line") -Label "mise use --global node@$line"
+Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "node@$latest") -Label "mise use --global node@$latest"
 
 # --- 3. Uninstall every other Node version ---
 $others = @(Get-MiseInstalled -Tool "node" | ForEach-Object { [string]$_.version } | Where-Object { $_ -and $_ -ne $latest })

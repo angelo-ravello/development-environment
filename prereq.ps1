@@ -87,7 +87,7 @@ Write-Log "Unblocked $blockedCount of $($ps1Files.Count) .ps1 file(s) that carri
 # A third optional key, FOLDER__SHORTCUTS, only has its path SHAPES validated here
 # (absolute Windows path or "~"); yazi/install.ps1 skips folders that don't exist.
 # Two more optional keys pin tool versions: RUST__VERSION (an exact x.y.z) and
-# NODE__VERSION (a major, e.g. 26); empty = latest Rust / current Node LTS.
+# NODE__VERSION (an exact x.y.z, e.g. 26.15.1); empty = latest Rust / Node LTS.
 # Each path is an absolute Windows path (e.g. "D:\tools\download") or a
 # relative fragment joined with %USERPROFILE% - see
 # defaults.properties for the full explanation.
@@ -127,7 +127,7 @@ function Get-ToolVersionError {
   $v = ([string]$Value).Trim()
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
-  if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Node.js version like 26.15.1, or empty" }
   if ((Test-VersionPinKey -Key $Key) -and $v -notmatch '^[0-9A-Za-z][0-9A-Za-z._+-]*$') { return "'$v' must be a version like 1.2.3, or empty (= latest)" }
   if ($Key -eq "RUST__BUILD_TOOLS" -and $v -notmatch '^(?i:auto|msvc|gnu)$') { return "'$v' must be auto, msvc or gnu, or empty (= auto)" }
   if ($Key -eq "RUST__TARGETS" -and $v -notmatch '^[a-z0-9_.-]+(\s*,\s*[a-z0-9_.-]+)*$') { return "'$v' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" }
@@ -289,7 +289,7 @@ function Read-ConfigSettings {
         "RUST__TARGETS" { "extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none" }
         { Test-VersionPinKey -Key $_ } { "exact version to pin, e.g. 1.2.3; empty = latest" }
         "RUST__BUILD_TOOLS" { "auto, msvc or gnu: MSVC when installed or when you are an administrator (auto), else GNU + WinLibs GCC; empty = auto" }
-        default { "Node major version to pin, e.g. 26; empty = current LTS" }
+        default { "exact Node.js version to pin, e.g. 26.15.1; empty = newest LTS" }
       }
       while ($true) {
         $v = ([string](Read-Answer -Prompt "$key (optional: $what; Enter = keep, - clears)" -Default $Defaults[$key])).Trim()

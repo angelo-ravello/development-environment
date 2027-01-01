@@ -77,7 +77,7 @@
     # tree-sitter (aqua:tree-sitter/tree-sitter): nvim-treesitter's main
     # branch compiles parsers with the real CLI (>= 0.26.1, not npm's).
     @{ Name = 'tree-sitter'; Needs = @('mise'); Description = 'tree-sitter CLI (nvim-treesitter builds parsers with it)'; Mise = @('tree-sitter') }
-    @{ Name = 'node'; Needs = @('mise'); MiseTools = @('node'); Description = 'Node.js, one pinned major (NODE__VERSION, else LTS); Mason uses it' }
+    @{ Name = 'node'; Needs = @('mise'); MiseTools = @('node'); Description = 'Node.js, one pinned version (NODE__VERSION, else the newest LTS); Mason uses it' }
     # ripgrep (aqua:BurntSushi/ripgrep): snacks grep pickers and grug-far.
     @{ Name = 'ripgrep'; Needs = @('mise'); Command = 'rg'; Description = "ripgrep (rg): Neovim's grep pickers"; Mise = @('ripgrep') }
     # fd (aqua:sharkdp/fd): snacks file pickers.

@@ -64,7 +64,7 @@ log "Dotfiles repo: $REPO_ROOT"
 # A third optional key, FOLDER__SHORTCUTS, only has its path SHAPES validated here
 # (absolute Linux path or "~"); yazi/install.ps1 skips folders that don't exist.
 # Two more optional keys pin tool versions: RUST__VERSION (an exact x.y.z) and
-# NODE__VERSION (a major, e.g. 26); empty = latest Rust / current Node LTS.
+# NODE__VERSION (an exact x.y.z, e.g. 26.15.1); empty = latest Rust / Node LTS.
 # Each path is an absolute Linux path (e.g. "/opt/tools/download") or a
 # relative fragment joined with $HOME - see defaults.properties.
 #
@@ -120,11 +120,11 @@ ALL_KEYS="${ALL_KEYS# }"
 
 tool_version_error() {
   # $1 = key, $2 = value. Prints an error for a non-empty, malformed version
-  # pin (RUST__VERSION = exact x.y.z, NODE__VERSION = a major); nothing when fine.
+  # pin (RUST__VERSION / NODE__VERSION = an exact x.y.z); nothing when fine.
   [ -z "$2" ] && return 0
   case "$1" in
     RUST__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Rust version like 1.101.0, or empty" "$2" ;;
-    NODE__VERSION) printf '%s' "$2" | grep -qE '^[1-9][0-9]{0,2}$' || printf "'%s' must be a Node major version like 26, or empty" "$2" ;;
+    NODE__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Node.js version like 26.15.1, or empty" "$2" ;;
     *_VERSION) printf '%s' "$2" | grep -qE '^[0-9A-Za-z][0-9A-Za-z._+-]*$' || printf "'%s' must be a version like 1.2.3, or empty (= latest)" "$2" ;;
     RUST__BUILD_TOOLS) printf '%s' "$2" | grep -qiE '^(auto|msvc|gnu)$' || printf "'%s' must be auto, msvc or gnu, or empty (= auto)" "$2" ;;
     RUST__TARGETS) printf '%s' "$2" | grep -qE '^[a-z0-9_.-]+([[:space:]]*,[[:space:]]*[a-z0-9_.-]+)*$' || printf "'%s' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" "$2" ;;
@@ -301,7 +301,7 @@ ask_setting() {
         elif [ "$key" = RUST__VERSION ]; then
           ask "RUST__VERSION (optional: exact Rust version to pin, e.g. 1.101.0; empty = latest; Enter = keep, - clears)" "$default"
         else
-          ask "NODE__VERSION (optional: Node major version to pin, e.g. 26; empty = current LTS; Enter = keep, - clears)" "$default"
+          ask "NODE__VERSION (optional: exact Node.js version to pin, e.g. 26.15.1; empty = newest LTS; Enter = keep, - clears)" "$default"
         fi
         [ "$ANSWER" = "-" ] && ANSWER=""
         msg="$(tool_version_error "$key" "$ANSWER")"

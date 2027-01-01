@@ -36,7 +36,7 @@ for that; it was removed - see "Why no external tool" below.)
 | `lazysql`              | `mise use --global aqua:jorgerojas26/lazysql` (terminal SQL client) - [`lazysql/README.md`](lazysql/README.md)                                                                                                                                                                                                                                                                                             | via mise                                                       | via mise                            |
 | `tmux`                 | `mise use --global tmux` (registry: `aqua:tmux/tmux-builds`) + config. **Linux only** - no native Windows build; Windows Terminal's panes and tabs cover that                                                                                                                                                                                                                                              | n/a (no-op)                                                    | via mise                            |
 | `tree-sitter`          | `mise use --global tree-sitter` (registry: `aqua:tree-sitter/tree-sitter`); nvim-treesitter builds parsers with it - [`tree-sitter/README.md`](tree-sitter/README.md)                                                                                                                                                                                                                                      | via mise                                                       | via mise                            |
-| `node`                 | `mise use --global node@<NODE__VERSION>` (pinned major, else LTS; newest patch installed, every other Node uninstalled; Mason installs `markdownlint-cli2`, `pyright`, `markdown-toc` with npm)                                                                                                                                                                                                            | via mise                                                       | via mise                            |
+| `node`                 | `mise use --global node@<NODE__VERSION>` (exact version, else the newest LTS pinned as that version; every other Node uninstalled; Mason installs `markdownlint-cli2`, `pyright`, `markdown-toc` with npm)                                                                                                                                                                                                 | via mise                                                       | via mise                            |
 | `ripgrep`              | `mise use --global ripgrep` (`rg`, Neovim's grep pickers and grug-far)                                                                                                                                                                                                                                                                                                                                     | via mise                                                       | via mise                            |
 | `fd`                   | `mise use --global fd` (Neovim's file pickers)                                                                                                                                                                                                                                                                                                                                                             | via mise                                                       | via mise                            |
 | `rumdl`                | `mise use --global rumdl` (aligns markdown tables: `<leader>cT` in Neovim, `rumdl fmt` in this repo)                                                                                                                                                                                                                                                                                                       | via mise                                                       | via mise                            |
@@ -212,7 +212,7 @@ tool's second download adds its name: `KUBECTL__AZURE_KUBELOGIN_VERSION=0.2.23`)
 so every machine installs the same, tested versions (`mise use
 --global fd@10.5.2`). Override one per machine in `application.properties`;
 an empty value means "latest at install time". `RUST__VERSION` (an exact
-x.y.z) and `NODE__VERSION` (a major) follow their own rules, and Java uses
+x.y.z) and `NODE__VERSION` (an exact x.y.z too) follow their own rules, and Java uses
 `JAVA__VERSIONS`.
 `pwsh ./main.ps1 -Outdated` lists the pins that have a newer release
 (read-only); `-Verify` reports a tool installed at another version as
@@ -402,7 +402,7 @@ MAVEN__LOCAL_PATH=                            # OPTIONAL, may be empty: an exist
 RUST__VERSION=1.101.0                         # OPTIONAL, may be empty (= newest stable): exact Rust version, the only toolchain kept
 RUST__TARGETS=                                # OPTIONAL, may be empty: extra rustup targets, comma-separated (e.g. aarch64-linux-android)
 RUST__BUILD_TOOLS=auto                        # OPTIONAL (empty = auto): Windows build tools for Rust, auto|msvc|gnu (see rust/README.md)
-NODE__VERSION=26                              # OPTIONAL, may be empty (= LTS): Node major, newest patch kept, other versions uninstalled
+NODE__VERSION=26.15.1                         # OPTIONAL, may be empty (= newest LTS): exact Node version, the only one kept
 FOLDER__SHORTCUTS=                            # OPTIONAL, may be empty: up to 9 folders for yazi's g 1..g 9 and nav's t, ";"-separated
 ```
 
@@ -458,13 +458,13 @@ existing value) and rejects paths that do not exist or lack `bin/java(.exe)` /
 [`maven/README.md`](maven/README.md).
 
 **Rust and Node versions (optional keys).** `RUST__VERSION` pins an exact
-Rust version (`1.101.0`) and `NODE__VERSION` a Node major (`26`), so every
+Rust version (`1.101.0`) and `NODE__VERSION` an exact Node version (`26.15.1`), so every
 machine runs the same ones. `pwsh ./main.ps1 -Tool rust` installs that
 toolchain, makes it rustup's default and uninstalls every other numbered
 toolchain (channel toolchains such as `stable`/`nightly` are kept);
-`-Tool node` installs the newest patch of that major and uninstalls every
-other Node version. Empty = newest stable Rust (pinned as that exact
-version) / current Node LTS. On Windows the Rust stage uses the GNU
+`-Tool node` installs that Node version and uninstalls every other one.
+Empty = newest stable Rust / newest Node LTS, each pinned as that exact
+version. On Windows the Rust stage uses the GNU
 toolchain (`<version>-x86_64-pc-windows-gnu`, ships its own linker) unless
 the MSVC C++ build tools are installed (found with `vswhere`): a `*-msvc`
 toolchain needs Microsoft's `link.exe`. Installing Visual Studio Build

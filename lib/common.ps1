@@ -611,14 +611,14 @@ function Get-LocalMavenInfo {
 # Installed versions of a mise tool as reported by mise: objects with
 # .version (e.g. "temurin-17.0.21+9", "local-21") and .install_path.
 # RUST__VERSION / NODE__VERSION (application.properties, OPTIONAL): version
-# pins; RUST__TARGETS: extra rustup targets, comma-separated. Returns the trimmed value, "" when absent/empty (= latest Rust /
-# current Node LTS), and throws on a malformed one. Same rules as prereq.
+# pins, both an exact x.y.z; RUST__TARGETS: extra rustup targets, comma-separated. Returns the trimmed value, "" when absent/empty (= newest stable Rust /
+# newest Node LTS, each pinned as that exact version), and throws on a malformed one. Same rules as prereq.
 function Get-ToolVersionError {
   param([Parameter(Mandatory)][string]$Key, [AllowEmptyString()][string]$Value)
   $v = ([string]$Value).Trim()
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
-  if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Node.js version like 26.15.1, or empty" }
   if ($Key -eq "RUST__BUILD_TOOLS" -and $v -notmatch '^(?i:auto|msvc|gnu)$') { return "'$v' must be auto, msvc or gnu, or empty (= auto)" }
   if ($Key -eq "RUST__TARGETS" -and $v -notmatch '^[a-z0-9_.-]+(\s*,\s*[a-z0-9_.-]+)*$') { return "'$v' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" }
   return $null
@@ -1790,8 +1790,9 @@ function Get-VersionPinKey {
 # $true for a generic version pin key: <TOOL>__VERSION or
 # <TOOL>__<PART>_VERSION. RUST__VERSION and NODE__VERSION are named like one
 # but read with their own rules (Rust: an exact x.y.z turned into a toolchain
-# name; Node: a major), so they are neither generic pins nor compared as such
-# (no false DRIFT). Duplicated in prereq.ps1 / prereq.sh.
+# name, so a generic compare would report a false DRIFT; both: empty = newest
+# stable / LTS pinned as that exact version, not "latest"), so they are not
+# generic pins. Duplicated in prereq.ps1 / prereq.sh.
 function Test-VersionPinKey {
   param([AllowEmptyString()][string]$Key)
   return ($Key -cmatch '^[A-Z0-9_]+__([A-Z0-9_]*_)?VERSION$') -and (@("RUST__VERSION", "NODE__VERSION") -notcontains $Key)
