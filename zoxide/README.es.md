@@ -10,7 +10,7 @@ elegir de una lista.
 
 ## Cómo lo usa este repo
 
-- Se instala con `mise use --global zoxide` (`install.ps1`, Windows y
+- Se instala con `mise use --global aqua:ajeetdsouza/zoxide` (`catalog.psd1`, Windows y
   Linux). Volver a ejecutarlo no hace nada salvo que haya una release más
   nueva.
 - **Windows: hook de shell con la etapa `nav`.** PowerShell 7 ejecuta el

@@ -9,7 +9,7 @@ directorios, comandos, historial, etc.
 
 ## Cómo lo usa este repo
 
-- Se instala con `mise use --global fzf` (`install.ps1`, Windows y Linux).
+- Se instala con `mise use --global aqua:junegunn/fzf` (`catalog.psd1`, Windows y Linux).
   Volver a ejecutarlo no hace nada salvo que haya una release más nueva.
 - **yazi**: `z` (buscar archivos/carpetas) y `g z` / `Z` (directorios
   recientes a través de zoxide) abren fzf. Ver

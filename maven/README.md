@@ -8,10 +8,10 @@ stage first.
 
 ## How it is installed
 
-| `MAVEN__LOCAL_PATH` | What `maven/install.ps1` does                                                                                                                                                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| empty (default)     | `mise use --global maven@latest` (registry `maven` = `aqua:apache/maven`). Then keeps only the newest mise-installed Maven and `mise uninstall`s older ones                                                                            |
-| a Maven home        | validates `bin/mvn.cmd` (Windows) / `bin/mvn` (Linux), reads the version from `lib/maven-core-<version>.jar` (fallback: `mvn -v`), then `mise link --force maven@local-<version> <path>` and `mise use --global maven@local-<version>` |
+| `MAVEN__LOCAL_PATH` | What `maven/install.ps1` does                                                                                                                                                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| empty (default)     | `mise use --global aqua:apache/maven@<MAVEN__VERSION>` (the aqua spec, never the registry short name `maven`, whose fallback is a vfox plugin). Then keeps only that Maven and `mise uninstall`s the other ones                                                |
+| a Maven home        | validates `bin/mvn.cmd` (Windows) / `bin/mvn` (Linux), reads the version from `lib/maven-core-<version>.jar` (fallback: `mvn -v`), then `mise link --force aqua:apache/maven@local-<version> <path>` and `mise use --global aqua:apache/maven@local-<version>` |
 
 `MAVEN__LOCAL_PATH` lives in `application.properties`. It is optional (the
 only keys besides `JAVA__LOCAL_PATHS` that may be empty) and takes ONE
@@ -22,7 +22,7 @@ MAVEN__LOCAL_PATH=C:\developmentApps\apache-maven-3.9.9
 ```
 
 - The link is a junction (Windows) / symlink (Linux) at
-  `~/.local/share/mise/installs/maven/local-<version>`. It is only re-created
+  `~/.local/share/mise/installs/aqua-apache-maven/local-<version>`. It is only re-created
   when it points somewhere else, so re-runs are no-ops.
 - `mise` never changes or deletes your Maven directory. `mise uninstall` of a
   linked version removes only the link (verified on a throwaway copy).

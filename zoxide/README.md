@@ -9,7 +9,7 @@ and it jumps to the best match, or lets you pick from a list.
 
 ## How this repo uses it
 
-- Installed with `mise use --global zoxide` (`install.ps1`, Windows and
+- Installed with `mise use --global aqua:ajeetdsouza/zoxide` (`catalog.psd1`, Windows and
   Linux). Rerunning it is a no-op unless a newer release exists.
 - **Windows: shell hook through the `nav` stage.** PowerShell 7 runs the
   official `zoxide init powershell` (from `~/.config/nav/nav.ps1`, loaded by

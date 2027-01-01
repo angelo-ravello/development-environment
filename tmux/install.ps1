@@ -5,8 +5,8 @@
 #
 # tmux is in mise's registry as `aqua:tmux/tmux-builds` (static prebuilt
 # Linux binaries - verified with `mise registry tmux` / `mise latest
-# tmux`), so a plain `mise use --global tmux` is all the install needs,
-# same as python/yazi.
+# tmux`), so `mise use --global aqua:tmux/tmux-builds` is all the install
+# needs, same as yazi.
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
@@ -15,8 +15,8 @@ if (-not $IsLinux) {
   return
 }
 
-$spec = Get-PinnedMiseSpec -Spec "tmux" -Key "TMUX__VERSION"   # pinned in defaults.properties
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
+$spec = Get-PinnedMiseSpec -Spec "aqua:tmux/tmux-builds" -Key "TMUX__VERSION"   # pinned in defaults.properties
+Invoke-MiseUse -Spec $spec -Replaces @("tmux") -Tag "tmux"
 
 $paths = Get-BootstrapPaths
 $homeDir = Get-HomeDir

@@ -9,7 +9,7 @@ parsers locally with `tree-sitter build` and requires `tree-sitter-cli`
 
 ## How this repo installs it
 
-- `mise use --global tree-sitter` (`install.ps1`, Windows and Linux). The
+- `mise use --global aqua:tree-sitter/tree-sitter` (`catalog.psd1`, Windows and Linux). The
   registry maps it to `aqua:tree-sitter/tree-sitter`. Rerun the script to
   upgrade.
 - No config files, no environment variables.

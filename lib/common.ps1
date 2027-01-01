@@ -1596,10 +1596,10 @@ function Import-ToolCatalog {
   if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
   if (-not $Path) { $Path = Join-Path $RepoRoot "catalog.psd1" }
   $data = Import-PowerShellDataFile -LiteralPath $Path
-  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Command", "Pin", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments", "MiseTools")
+  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Command", "Pin", "Mise", "Env", "Sync", "Note", "Replaces", "Folder", "Script", "Arguments", "MiseTools")
   $pinsPath = Join-Path $RepoRoot "pins.psd1"
   $pinNames = if (Test-Path -LiteralPath $pinsPath) { @((Import-PowerShellDataFile -LiteralPath $pinsPath).Keys) } else { @() }
-  $declarativeOnly = @("Env", "Sync", "Note")
+  $declarativeOnly = @("Env", "Sync", "Note", "Replaces")
   $scriptedOnly = @("Folder", "Script", "Arguments", "MiseTools")
   $problems = [System.Collections.Generic.List[string]]::new()
   $entries = [System.Collections.Generic.List[object]]::new()
@@ -1633,6 +1633,10 @@ function Import-ToolCatalog {
     if ($declarative) {
       foreach ($key in $scriptedOnly) { if ($raw.ContainsKey($key)) { $problems.Add("$label has Mise and $key (a declarative entry has no script)") } }
       foreach ($spec in $mise) { if ("$spec" -notmatch '^[A-Za-z0-9][A-Za-z0-9._/@:+-]*$') { $problems.Add("$label has an invalid Mise spec '$spec'") } }
+      foreach ($old in @($raw.Replaces | Where-Object { $_ })) {
+        if ("$old" -notmatch '^[A-Za-z0-9][A-Za-z0-9._/:+-]*$') { $problems.Add("$label replaces an invalid mise key '$old'") }
+        if ($mise -contains $old) { $problems.Add("$label replaces '$old', which is one of its own Mise specs") }
+      }
       if ($raw.Env -and $raw.Env -isnot [hashtable]) { $problems.Add("$label has an Env that is not a hashtable") }
       foreach ($sync in @($raw.Sync | Where-Object { $_ })) {
         if ($sync -isnot [hashtable] -or -not $sync.Source -or -not $sync.Target) { $problems.Add("$label has a Sync entry without Source and Target"); continue }
@@ -1660,6 +1664,7 @@ function Import-ToolCatalog {
         Mise        = $mise
         Env         = if ($raw.Env -is [hashtable]) { $raw.Env } else { @{} }
         Sync        = @($raw.Sync | Where-Object { $_ })
+        Replaces    = @($raw.Replaces | Where-Object { $_ })
         Note        = [string]$raw.Note
         Folder      = if ($raw.Folder) { [string]$raw.Folder } else { [string]$raw.Name }
         Script      = if ($raw.Script) { [string]$raw.Script } else { "install.ps1" }
@@ -1700,7 +1705,8 @@ function Install-CatalogTool {
   for ($i = 0; $i -lt $Entry.Mise.Count; $i++) {
     $key = Get-VersionPinKey -Name $Entry.Name -Spec $Entry.Mise[$i] -Index $i
     $spec = Get-PinnedMiseSpec -Spec $Entry.Mise[$i] -Key $key -Config $config
-    Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
+    # Replaces applies once, with the first spec (the keys are removed then).
+    Invoke-MiseUse -Spec $spec -Replaces ($i -eq 0 ? $Entry.Replaces : @()) -Tag $Entry.Name
   }
   foreach ($name in ($Entry.Env.Keys | Sort-Object)) {
     Set-UserEnvVar -Name $name -Value ([string]$Entry.Env[$name])
@@ -1713,6 +1719,71 @@ function Install-CatalogTool {
     }
   }
   if ($Entry.Note) { Write-Log -Tag $Entry.Name -Message $Entry.Note }
+}
+
+# What Invoke-MiseUse removes for -Replaces, as a pure function
+# (fixture-tested): Unuse = the replaced keys present in mise's global config
+# (-GlobalTools, Get-MiseGlobalTools); Uninstall = "<key>@<version>" for every
+# installed version filed under EXACTLY that key in -Installed
+# (Get-MiseInstalledTools: `mise ls --installed --json`, which lists a short
+# name's install dir apart from its backend spec's). Never the new spec.
+function Get-MiseReplacePlan {
+  param([string[]]$Replaces = @(), [hashtable]$GlobalTools = @{}, [hashtable]$Installed = @{}, [string]$Spec = "")
+  $new = ($Spec -replace '\[.*$', '') -replace '@[^/]*$', ''
+  $unuse = @(); $uninstall = @()
+  foreach ($key in @($Replaces | Where-Object { $_ -and $_ -ne $new })) {
+    if ($GlobalTools.ContainsKey($key)) { $unuse += $key }
+    foreach ($item in @($Installed[$key] | Where-Object { $_ -and $_.version })) { $uninstall += "$key@$($item.version)" }
+  }
+  return [pscustomobject]@{ Unuse = $unuse; Uninstall = $uninstall }
+}
+
+# `mise use --global <Spec>`, moving the tool off the mise keys in -Replaces
+# (the registry short name it was installed under before it got a
+# backend-qualified spec). Order is load-bearing, checked on mise 2026.12.9:
+#   1. `mise unuse --global --no-prune <old>` BEFORE the use: mise treats a
+#      short name and its backend spec as one tool there, so running it
+#      after the use would drop the new entry too (and prune nothing);
+#   2. `mise use --global <Spec>`;
+#   3. `mise uninstall <old>@<version>` removes only the old install dir
+#      (installs/<old>), never the new one. A failure there is a WARN.
+# A failed use throws with the old entry already gone from the config; the
+# old install is still on disk, and re-running the stage finishes the move.
+function Invoke-MiseUse {
+  param([Parameter(Mandatory)][string]$Spec, [string[]]$Replaces = @(), [string]$Tag = "common", [string]$Label)
+  if (-not $Label) { $Label = "mise use --global $Spec" }
+  $plan = $null
+  if (@($Replaces | Where-Object { $_ }).Count -gt 0) {
+    $plan = Get-MiseReplacePlan -Replaces $Replaces -GlobalTools (Get-MiseGlobalTools) -Installed (Get-MiseInstalledTools) -Spec $Spec
+    foreach ($key in $plan.Unuse) {
+      Write-Log -Tag $Tag -Message "Replacing mise key '$key' with '$Spec'"
+      Invoke-ExternalCommand -Exe "mise" -Arguments @("unuse", "--global", "--no-prune", $key) -Label "mise unuse --global --no-prune $key"
+    }
+  }
+  Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $Spec) -Label $Label
+  foreach ($item in @($plan.Uninstall)) {
+    if (-not $item) { continue }
+    try {
+      Invoke-ExternalCommand -Exe "mise" -Arguments @("uninstall", $item) -Label "mise uninstall $item"
+    } catch {
+      Write-Log -Tag $Tag -Level "WARN" -Message "Could not uninstall ${item}: $($_.Exception.Message). Run 'mise uninstall $item' by hand."
+    }
+  }
+}
+
+# Every installed mise tool: `mise ls --installed --json` as a hashtable,
+# key -> array of { version, install_path, ... }. Empty when mise fails.
+function Get-MiseInstalledTools {
+  $mise = Get-Command mise -ErrorAction SilentlyContinue
+  if (-not $mise) { return @{} }
+  try {
+    $result = Invoke-ProcessWithTimeout -FilePath $mise.Source -Arguments @("ls", "--installed", "--json") -TimeoutSec 60
+    if ($result.ExitCode -ne 0 -or -not $result.StdOut.Trim()) { return @{} }
+    return ($result.StdOut | ConvertFrom-Json -AsHashtable)
+  } catch {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "Could not read mise's installed tools: $($_.Exception.Message)"
+    return @{}
+  }
 }
 
 # mise's global tools: `mise ls --global --json` as a hashtable, tool key ->
@@ -1828,7 +1899,7 @@ function Test-ToolEnabled {
 # --- Version pins (<TOOL>__VERSION in defaults.properties / application.properties)
 # The pin key of a catalog entry's mise spec: <NAME>__VERSION for the first
 # spec, <NAME>__<LAST SEGMENT>_VERSION for the others (kubectl's second spec
-# azure-kubelogin -> KUBECTL__AZURE_KUBELOGIN_VERSION). Non-alphanumerics
+# aqua:Azure/kubelogin -> KUBECTL__KUBELOGIN_VERSION). Non-alphanumerics
 # become "_".
 function Get-VersionPinKey {
   param([Parameter(Mandatory)][string]$Name, [string]$Spec = "", [int]$Index = 0)

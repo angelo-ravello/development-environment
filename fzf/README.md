@@ -9,7 +9,7 @@ commands, history and so on.
 
 ## How this repo uses it
 
-- Installed with `mise use --global fzf` (`install.ps1`, Windows and
+- Installed with `mise use --global aqua:junegunn/fzf` (`catalog.psd1`, Windows and
   Linux). Rerunning it is a no-op unless a newer release exists.
 - **yazi**: `z` (find files/folders) and `g z` / `Z` (recent directories
   through zoxide) open fzf. See [`../yazi/README.md`](../yazi/README.md).

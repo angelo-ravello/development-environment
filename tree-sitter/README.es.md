@@ -9,7 +9,7 @@ los parsers en local con `tree-sitter build` y requiere `tree-sitter-cli`
 
 ## Cómo la instala este repo
 
-- `mise use --global tree-sitter` (`install.ps1`, Windows y Linux). El
+- `mise use --global aqua:tree-sitter/tree-sitter` (`catalog.psd1`, Windows y Linux). El
   registro la asocia a `aqua:tree-sitter/tree-sitter`. Vuelve a ejecutar el
   script para actualizarla.
 - Sin archivos de config, sin variables de entorno.

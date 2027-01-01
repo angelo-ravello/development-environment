@@ -5,8 +5,11 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-$spec = Get-PinnedMiseSpec -Spec "neovim" -Key "NEOVIM__VERSION"   # pinned in defaults.properties
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
+# aqua:neovim/neovim (checksum-verified), NOT the registry short name
+# `neovim`, which resolves to vfox:jdx/vfox-neovim first (a Lua plugin, no
+# checksum). Replaces moves an install made under `neovim` to this key.
+$spec = Get-PinnedMiseSpec -Spec "aqua:neovim/neovim" -Key "NEOVIM__VERSION"   # pinned in defaults.properties
+Invoke-MiseUse -Spec $spec -Replaces @("neovim") -Tag "neovim"
 
 $homeDir = Get-HomeDir
 $xdgConfigHome = $env:XDG_CONFIG_HOME ?? (Join-Path $homeDir ".config")

@@ -4,12 +4,13 @@
 # Runs under pwsh7 on both Windows and Linux. Login (browser, device code,
 # certificate, proxy) is a manual per-machine step: see README.md.
 #
-# mise registry `azure-cli` = github:Azure/azure-cli, which picks the
+# github:Azure/azure-cli (mise's registry `azure-cli` resolves to it), picks the
 # portable release asset per OS (azure-cli-<v>-x64.zip on Windows,
 # azure-cli-<v>-linux-x86_64.tar.gz on Linux). Both bundle their own Python,
 # so no MSI, no admin and no dependency on this repo's python stage.
 # Checked with mise 2026.11.12: azure-cli 2.94.0 installs to
-# installs/azure-cli/<v>/bin/az.cmd and `az version` runs.
+# installs/azure-cli/<v>/bin/az.cmd (now installs/github-azure-azure-cli)
+# and `az version` runs.
 #
 # Idempotent: `mise use --global` is a no-op when the newest version is
 # already installed. Upgrade by re-running this script (never `az upgrade`,
@@ -17,8 +18,8 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-$spec = Get-PinnedMiseSpec -Spec "azure-cli" -Key "AZURE_CLI__VERSION"   # pinned in defaults.properties
-Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
+$spec = Get-PinnedMiseSpec -Spec "github:Azure/azure-cli" -Key "AZURE_CLI__VERSION"   # pinned in defaults.properties
+Invoke-MiseUse -Spec $spec -Replaces @("azure-cli") -Tag "azure-cli"
 
 # Telemetry is on by default (core.collect_telemetry) and some commands print
 # a survey prompt (output.show_survey_message). The CLI reads any config key
