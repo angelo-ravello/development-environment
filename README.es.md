@@ -220,6 +220,17 @@ versión más nueva (solo lectura); `-Verify` reporta como `DRIFT` una
 herramienta instalada en otra versión. Las herramientas que instalas tú con
 `mise use -g` no se tocan.
 
+**Las descargas fuera de mise están fijadas por SHA-256.** `pins.psd1`
+guarda la versión exacta, la URL y el SHA-256 de PortableGit, de mise, de
+la fuente JetBrainsMono Nerd Font y de WinLibs GCC. Un archivo cuyo hash no
+coincide se borra y no se extrae nada. Un mise ya instalado pasa a la
+versión fijada con `mise self-update <version>` (verifica la firma de la
+release), nunca a "la última". Para subir una, toma el digest `sha256` del
+nuevo archivo en su página de release de GitHub y cambia Version, Url y
+Sha256 juntos. Dos descargas quedan sin fijar a propósito, porque se
+actualizan solas: JetBrains Toolbox (verificado contra el SHA-256 que
+publica JetBrains) y VS Code.
+
 Ver "Dónde quedan descargas e instalaciones, y tu identidad de git" más
 abajo.
 
@@ -703,8 +714,8 @@ application.properties - valores por máquina que sobrescriben defaults.properti
 lib/
   common.ps1      - funciones compartidas (Write-Log, Invoke-Stage, Sync-DotLink,
                     Get-AppConfig, Get-AppConfigValue,
-                    Get-BootstrapPaths, Get-LatestGithubAsset,
-                    Install-PortableZip/TarGz, Add-UserPath, Set-UserEnvVar,
+                    Get-BootstrapPaths, Get-Pin, Save-PinnedDownload,
+                    Install-PinnedZip, Add-UserPath, Set-UserEnvVar,
                     Invoke-ExternalCommand, Get-LocalJdkInfo,
                     Get-LocalMavenInfo, Set-MiseLink, Import-ToolCatalog,
                     Install-CatalogTool)

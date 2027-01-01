@@ -206,6 +206,17 @@ their own keys (`RUST__VERSION`, `NODE__VERSION`, `JAVA__VERSIONS`).
 (read-only); `-Verify` reports a tool installed at another version as
 `DRIFT`. Tools you install yourself with `mise use -g` are untouched.
 
+**Downloads outside mise are pinned by SHA-256.** `pins.psd1` holds the
+exact version, URL and SHA-256 of PortableGit, mise itself, the
+JetBrainsMono Nerd Font and WinLibs GCC. A file whose hash differs is
+deleted and nothing is extracted. An existing mise is moved to the pinned
+version with `mise self-update <version>` (it checks the release
+signature), never to "latest". To bump one, take the new asset's `sha256`
+digest from its GitHub release page and change Version, Url and Sha256
+together. Two downloads stay unpinned on purpose, because they update
+themselves: JetBrains Toolbox (checked against the SHA-256 JetBrains
+publishes) and VS Code.
+
 See "Where downloads and installs land" below.
 
 Every line printed follows the same format:
@@ -654,8 +665,8 @@ application.properties - per-machine overrides of defaults.properties (gitignore
 lib/
   common.ps1      - shared functions (Write-Log, Invoke-Stage, Sync-DotLink,
                     Get-AppConfig, Get-AppConfigValue,
-                    Get-BootstrapPaths, Get-LatestGithubAsset,
-                    Install-PortableZip/TarGz, Add-UserPath, Set-UserEnvVar,
+                    Get-BootstrapPaths, Get-Pin, Save-PinnedDownload,
+                    Install-PinnedZip, Add-UserPath, Set-UserEnvVar,
                     Invoke-ExternalCommand, Get-LocalJdkInfo,
                     Get-LocalMavenInfo, Set-MiseLink, Import-ToolCatalog,
                     Install-CatalogTool)

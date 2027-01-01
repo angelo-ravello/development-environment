@@ -92,20 +92,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 
   Write-Log -Tag "git" -Message "Target executable: $gitExe"
 
-  Write-Log -Tag "git" -Message "Downloading portable Git for Windows"
-  $url = Get-LatestGithubAsset -Repo "git-for-windows/git" -Pattern '^PortableGit-.*-64-bit\.7z\.exe$'
-  $sfxFileName = Split-Path -Leaf ([Uri]$url).AbsolutePath
-  $sfx = Join-Path $paths.DownloadsDir $sfxFileName
-  if (Test-Path $sfx) {
-    Write-Log -Tag "git" -Message "Already downloaded at $sfx - skipping download"
-  } else {
-    Write-Log -Tag "git" -Message "Downloading to $sfx (timeout 300s)"
-    try {
-      Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri $url -OutFile $sfx
-    } catch {
-      throw "Timed out or failed downloading $url (offline? behind a proxy/firewall?): $($_.Exception.Message)"
-    }
-  }
+  $pin = Get-Pin -Name "PortableGit"
+  $sfx = Save-PinnedDownload -Pin $pin -DownloadsDir $paths.DownloadsDir -TimeoutSec 300 -Tag "git"
   New-Item -ItemType Directory -Force -Path $destDir | Out-Null
 
   # Self-extracting 7z archive: -y = assume yes, -o<dir> = output dir (no

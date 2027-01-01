@@ -725,6 +725,37 @@ function Get-Pin {
   return [pscustomobject]@{ Name = $Name; Version = [string]$pin.Version; Url = [string]$pin.Url; Sha256 = ([string]$pin.Sha256).ToLowerInvariant() }
 }
 
+# Downloads a pinned file into DownloadsDir and returns its path, only once
+# its SHA-256 matches the pin. A cached file with the right hash is reused;
+# the download goes to <file>.partial and is renamed only after the check,
+# so an interrupted or tampered download never looks complete. A mismatch
+# deletes the file and throws.
+function Save-PinnedDownload {
+  param([Parameter(Mandatory)]$Pin, [Parameter(Mandatory)][string]$DownloadsDir, [int]$TimeoutSec = 900, [string]$Tag = "common")
+  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
+  $file = Join-Path $DownloadsDir (Split-Path -Leaf ([Uri]$Pin.Url).AbsolutePath)
+  if ((Test-Path -LiteralPath $file) -and ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq $Pin.Sha256)) {
+    Write-Log -Tag $Tag -Message "Using the cached, verified download $file"
+    return $file
+  }
+  $partial = "$file.partial"
+  Write-Log -Tag $Tag -Message "Downloading $($Pin.Name) $($Pin.Version): $($Pin.Url) (timeout ${TimeoutSec}s)"
+  try {
+    Invoke-WebRequest -Uri $Pin.Url -OutFile $partial -TimeoutSec $TimeoutSec -UseBasicParsing
+  } catch {
+    Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+    throw "Timed out or failed downloading $($Pin.Url) (offline? behind a proxy/firewall?): $($_.Exception.Message)"
+  }
+  $hash = (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($hash -ne $Pin.Sha256) {
+    Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+    throw "SHA-256 mismatch for $($Pin.Url): expected $($Pin.Sha256), got $hash - file deleted, nothing extracted"
+  }
+  Move-Item -LiteralPath $partial -Destination $file -Force
+  Write-Log -Tag $Tag -Message "SHA-256 verified: $hash"
+  return $file
+}
+
 # Downloads a pinned zip into DownloadsDir, verifies its SHA-256 and
 # extracts it into DestDir. Idempotent: a cached download with the right
 # hash is reused, and DestDir is left alone when its .devenv-sha256 marker
@@ -739,23 +770,7 @@ function Install-PinnedZip {
     Write-Log -Tag $Tag -Message "OK  $($Pin.Name) $($Pin.Version) already extracted in $DestDir"
     return
   }
-  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
-  $file = Join-Path $DownloadsDir (Split-Path -Leaf ([Uri]$Pin.Url).AbsolutePath)
-  $ok = (Test-Path -LiteralPath $file) -and ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq $Pin.Sha256)
-  if ($ok) {
-    Write-Log -Tag $Tag -Message "Using the cached, verified download $file"
-  } else {
-    $partial = "$file.partial"
-    Write-Log -Tag $Tag -Message "Downloading $($Pin.Name) $($Pin.Version): $($Pin.Url) (timeout ${TimeoutSec}s)"
-    Invoke-WebRequest -Uri $Pin.Url -OutFile $partial -TimeoutSec $TimeoutSec -UseBasicParsing
-    $hash = (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($hash -ne $Pin.Sha256) {
-      Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
-      throw "SHA-256 mismatch for $($Pin.Url): expected $($Pin.Sha256), got $hash - file deleted, nothing extracted"
-    }
-    Move-Item -LiteralPath $partial -Destination $file -Force
-    Write-Log -Tag $Tag -Message "SHA-256 verified: $hash"
-  }
+  $file = Save-PinnedDownload -Pin $Pin -DownloadsDir $DownloadsDir -TimeoutSec $TimeoutSec -Tag $Tag
   $staging = "$DestDir.extracting"
   if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   Write-Log -Tag $Tag -Message "Extracting into $DestDir"
@@ -1061,81 +1076,6 @@ function Get-BootstrapPaths {
     InstallDir   = $installDir
     BackupDir    = $backupDir
   }
-}
-
-# Prints the browser_download_url of the first release asset whose name
-# matches the given regex pattern. By default queries /releases/latest
-# (GitHub's "latest" endpoint, which skips prereleases). Pass -Tag to
-# instead fetch a specific release by tag (e.g. "nightly") - needed for
-# rolling/prerelease channels that /releases/latest would never return.
-function Get-LatestGithubAsset {
-  param(
-    [Parameter(Mandatory)][string]$Repo,     # "owner/name"
-    [Parameter(Mandatory)][string]$Pattern,  # regex matched against the asset file name
-    [string]$Tag,                            # optional: e.g. "nightly" - fetches /releases/tags/<Tag> instead of /releases/latest
-    [int]$TimeoutSec = 30
-  )
-  $uri = $Tag ? "https://api.github.com/repos/$Repo/releases/tags/$Tag" : "https://api.github.com/repos/$Repo/releases/latest"
-  $what = $Tag ? "tag '$Tag'" : "latest release"
-  Write-Log -Message "Querying GitHub API for $what of $Repo (timeout ${TimeoutSec}s)"
-  try {
-    $release = Invoke-RestMethod -UseBasicParsing -TimeoutSec $TimeoutSec -Uri $uri -Headers @{ "User-Agent" = "dotfiles-bootstrap" }
-  } catch {
-    throw "Timed out or failed reaching GitHub API for $Repo after ${TimeoutSec}s (offline? behind a proxy/firewall?): $($_.Exception.Message)"
-  }
-  $asset = $release.assets | Where-Object { $_.name -match $Pattern } | Select-Object -First 1
-  if (-not $asset) {
-    throw "No release asset matching '$Pattern' found in $what of $Repo"
-  }
-  Write-Log -Message "Resolved asset: $($asset.name)"
-  return $asset.browser_download_url
-}
-
-# Downloads a .zip into $DownloadsDir (skipping the download if a file by
-# that name is already there - cheap caching, since GitHub release asset
-# names virtually always include the version) and extracts it into
-# $DestDir. Works on both Windows and Linux (Expand-Archive is pure .NET,
-# not Windows-only). The downloaded .zip is kept, not deleted, so re-runs
-# don't re-fetch it and you can always see what actually got downloaded.
-#
-# Pass -Force to always re-download and re-extract even if a same-named
-# file already exists - for a forced reinstall, or a rolling release (e.g. a
-# "nightly" tag) whose asset filename never changes even though its
-# contents do, which would otherwise make the filename-based cache above
-# stick forever on the first build ever downloaded.
-function Install-PortableZip {
-  param(
-    [Parameter(Mandatory)][string]$Url,
-    [Parameter(Mandatory)][string]$DestDir,
-    [Parameter(Mandatory)][string]$DownloadsDir,
-    [switch]$Force,
-    [int]$TimeoutSec = 300
-  )
-  New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
-  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
-
-  $fileName = Split-Path -Leaf ([Uri]$Url).AbsolutePath
-  $dest = Join-Path $DownloadsDir $fileName
-
-  if ((Test-Path $dest) -and -not $Force) {
-    Write-Log -Message "Already downloaded at $dest - skipping download"
-  } else {
-    if ($Force -and (Test-Path $dest)) {
-      Write-Log -Message "-Force set (rolling release) - re-downloading over cached $dest"
-    } else {
-      Write-Log -Message "Downloading $Url"
-    }
-    Write-Log -Message "-> $dest (timeout ${TimeoutSec}s)"
-    try {
-      Invoke-WebRequest -UseBasicParsing -TimeoutSec $TimeoutSec -Uri $Url -OutFile $dest
-    } catch {
-      throw "Timed out or failed downloading $Url after ${TimeoutSec}s (offline? behind a proxy/firewall?): $($_.Exception.Message)"
-    }
-  }
-
-  $size = (Get-Item $dest).Length
-  Write-Log -Message "$size bytes - extracting to $DestDir"
-  Expand-Archive -Path $dest -DestinationPath $DestDir -Force
 }
 
 # Persists a directory to the user's PATH and to the current session.

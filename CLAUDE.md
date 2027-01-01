@@ -52,7 +52,7 @@ This repo previously used [rotz](https://volllly.github.io/rotz) (a Rust dotfile
 ```
 prereq.ps1       - Windows step 1 (stock PowerShell 5.1): installs pwsh7, no hand-off
 prereq.sh        - Linux step 1 (bash): installs pwsh7, no hand-off
-pins.psd1        - non-mise downloads pinned by version + URL + SHA-256 (WinLibs), read by Get-Pin, installed by Install-PinnedZip
+pins.psd1        - non-mise downloads pinned by version + URL + SHA-256 (PortableGit, Mise, NerdFont, WinLibs), read by Get-Pin, fetched by Save-PinnedDownload / Install-PinnedZip
 catalog.psd1     - the tool table (order, Needs, Platform, Optional; declarative Mise/Env/Sync entries), read by Import-ToolCatalog
 main.ps1         - pwsh7 orchestrator: menu/-All/-Tool/-List, stage order (see below), logging, summary
 defaults.properties - tracked defaults for EVERY key: WINDOWS__/LINUX__ dirs + GIT__ identity/SSL_VERIFY + JAVA__ versions/local JDKs + MAVEN__ local path + RUST__/NODE__ version pins + FOLDER__ shortcuts (see below)
@@ -122,7 +122,7 @@ English-only.
 - `Write-Log` — the standard log line (see below).
 - `Invoke-Stage` — runs a named scriptblock, logs start/finish/elapsed via `Write-Log`, `-ContinueOnError` swallows a throw into a logged `ERROR` + `$false` return instead of propagating.
 - `Get-BootstrapPaths` / `Resolve-ConfiguredPath` — resolve `application.properties` (`Get-AppConfig`/`Get-AppConfigValue` read it; see below).
-- `Get-LatestGithubAsset`, `Install-PortableZip`, `Install-PortableTarGz` — GitHub release download helpers.
+- `Get-Pin`, `Save-PinnedDownload`, `Install-PinnedZip` — pinned downloads from `pins.psd1`: `Save-PinnedDownload` downloads to `<file>.partial`, checks the SHA-256 and only then renames (a cached file with the right hash is reused; a mismatch deletes it and throws); `Install-PinnedZip` adds extraction through a `.extracting` staging dir and a `.devenv-sha256` marker. There is no "latest release" helper any more: every download outside mise is pinned. Toolbox (verifies JetBrains' published SHA-256, installs only if missing) and VS Code (self-updates) are the two deliberate exceptions.
 - `Add-UserPath`, `Set-UserEnvVar` — persist PATH/env vars, branching on `$IsWindows`/`$IsLinux` (registry vs. `~/.profile`/`~/.bashrc`).
 - `Test-DotLinkUpToDate`, `Sync-DotLink` — config deployment (see "Deploying dotfiles" below).
 - `Set-ManagedBlock` — writes/updates a marker-delimited block in a shell profile (`$PROFILE`, `~/.bashrc`), no-op when identical, backs the file up to `BackupDir` before changing it (used by yazi's `y` and nav).
@@ -169,9 +169,9 @@ Each directory value is either relative to `$HOME`/`%USERPROFILE%` (joined at ru
 
 **Long paths check (Windows):** right after the environment stage `main.ps1` runs `Test-WindowsLongPaths`, which only *reads* `HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem` `LongPathsEnabled` (no admin needed) and logs OK or a WARN with the exact elevated command. The repo never writes it (admin); git copes through `core.longpaths` in `git/gitconfig`.
 
-`Install-PortableZip`/`Install-PortableTarGz` take `-DownloadsDir`/`-DestDir` derived from this — no script hardcodes `.local/opt/<tool>` or a temp path. Every install script resolves its executable dynamically from inside its own `INSTALL_DIR` subfolder (`Get-ChildItem -Recurse` for the binary name) rather than assuming an exact archive layout.
+`Save-PinnedDownload`/`Install-PinnedZip` take `-DownloadsDir`/`-DestDir` derived from this — no script hardcodes `.local/opt/<tool>` or a temp path. Every install script resolves its executable dynamically from inside its own `INSTALL_DIR` subfolder (`Get-ChildItem -Recurse` for the binary name) rather than assuming an exact archive layout.
 
-Two exceptions to `INSTALL_DIR`: mise on Linux is installed by mise's own official installer (`curl https://mise.run | sh`), which picks `~/.local/bin/mise` on its own; and mise's *internal* data (installed toolchains, shims) lives under `~/.local/share/mise/...`, mise's own convention. Because mise's own binary doesn't live at a fixed path (Windows: wherever it lands under `<INSTALL_DIR>/mise`), `main.ps1` verifies `mise` via `Get-Command mise` after `mise/install.ps1` runs, instead of hardcoding a second guess that could drift out of sync.
+Two exceptions to `INSTALL_DIR`: mise on Linux is installed by mise's own official installer (`curl https://mise.run | MISE_VERSION=v<pin> sh`, pin = `pins.psd1` `Mise.Version`; an existing mise on either OS goes to that version via `mise self-update <pin> --yes`, a no-op when `mise --version` already reports it, never to latest), which picks `~/.local/bin/mise` on its own; and mise's *internal* data (installed toolchains, shims) lives under `~/.local/share/mise/...`, mise's own convention. Because mise's own binary doesn't live at a fixed path (Windows: wherever it lands under `<INSTALL_DIR>/mise`), `main.ps1` verifies `mise` via `Get-Command mise` after `mise/install.ps1` runs, instead of hardcoding a second guess that could drift out of sync.
 
 ## Deploying dotfiles: `Sync-DotLink`, copy-based, called per-tool
 

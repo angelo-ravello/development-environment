@@ -11,18 +11,23 @@ $ErrorActionPreference = "Stop"
 
 $homeDir = Get-HomeDir
 
-# Upgrades an existing mise with its own `mise self-update` (vendor method,
-# both OSes; verifies the release itself). Without this a re-run only
-# checked that mise existed, so it stayed on whatever version was first
-# installed. Runs as a guarded process like git/install.ps1's
-# self-extractor: killed if it doesn't finish in time, so a stalled
-# connection can't hang the bootstrap. A failed upgrade only warns - the
-# installed mise still works.
+$pin = Get-Pin -Name "Mise"
+
+# Moves an existing mise to the pinned version (pins.psd1 Mise.Version) with
+# its own `mise self-update <version>` (vendor method, both OSes; verifies
+# the release signature). Nothing runs when it already reports that
+# version. Runs as a guarded process like git/install.ps1's self-extractor:
+# killed if it doesn't finish in time, so a stalled connection can't hang
+# the bootstrap. A failed update only warns - the installed mise still works.
 function Update-Mise {
-  param([Parameter(Mandatory)][string]$Exe)
+  param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Version)
   $before = (& $Exe --version 2>$null | Select-Object -First 1)
-  Write-Log -Tag "mise" -Message "Installed: $before - running mise self-update"
-  $proc = Start-Process -FilePath $Exe -ArgumentList "self-update", "--yes" -NoNewWindow -PassThru
+  if ($before -match '^(\S+)' -and $Matches[1] -eq $Version) {
+    Write-Log -Tag "mise" -Message "OK  mise $Version (pinned) already installed"
+    return
+  }
+  Write-Log -Tag "mise" -Message "Installed: $before - running mise self-update $Version (pinned)"
+  $proc = Start-Process -FilePath $Exe -ArgumentList "self-update", $Version, "--yes" -NoNewWindow -PassThru
   $null = $proc.Handle   # caches the handle so ExitCode is readable after exit
   if (-not $proc.WaitForExit(300000)) {
     $proc | Stop-Process -Force
@@ -48,11 +53,10 @@ if ($IsWindows) {
   if ($found) { $exe = $found.FullName }
 
   if ($exe) {
-    Update-Mise -Exe $exe
+    Update-Mise -Exe $exe -Version $pin.Version
   } else {
-    Write-Log -Tag "mise" -Message "Not found under $installSubDir - downloading portable zip for Windows"
-    $url = Get-LatestGithubAsset -Repo "jdx/mise" -Pattern '^mise-v[\d.]+-windows-x64\.zip$'
-    Install-PortableZip -Url $url -DestDir $installSubDir -DownloadsDir $paths.DownloadsDir
+    Write-Log -Tag "mise" -Message "Not found under $installSubDir - installing the pinned portable zip for Windows"
+    Install-PinnedZip -Pin $pin -DestDir $installSubDir -DownloadsDir $paths.DownloadsDir -TimeoutSec 300 -Tag "mise"
     # The zip nests the binary (e.g. mise/bin/mise.exe) - find it rather
     # than assuming the exact layout, in case that ever changes.
     $found = Get-ChildItem -Path $installSubDir -Recurse -Filter $miseBinName | Select-Object -First 1
@@ -89,7 +93,7 @@ if ($IsLinux) {
   Write-Log -Tag "mise" -Message "Target executable: $exe"
 
   if (Test-Path $exe) {
-    Update-Mise -Exe $exe
+    Update-Mise -Exe $exe -Version $pin.Version
   } else {
     # Linux: use mise's own official installer script rather than
     # hand-rolling a tarball download. This is the one place in the repo
@@ -98,8 +102,10 @@ if ($IsLinux) {
     # worth reimplementing. It also picks its own install location
     # (~/.local/bin/mise), which is why mise on Linux doesn't follow the
     # InstallDir/<tool> convention the other portable tools use here.
-    Write-Log -Tag "mise" -Message "Not found - running the official installer (curl https://mise.run | sh)"
-    Invoke-ExternalCommand -Exe "bash" -Arguments @("-c", "curl -fsSL --max-time 300 https://mise.run | sh") -Label "mise official installer"
+    # MISE_VERSION makes the installer fetch that release (it checks the
+    # archive against the release's SHASUMS256.txt).
+    Write-Log -Tag "mise" -Message "Not found - running the official installer for v$($pin.Version) (curl https://mise.run | sh)"
+    Invoke-ExternalCommand -Exe "bash" -Arguments @("-c", "curl -fsSL --max-time 300 https://mise.run | MISE_VERSION=v$($pin.Version) sh") -Label "mise official installer"
   }
 
   Add-UserPath (Join-Path $homeDir ".local" "bin")
@@ -117,7 +123,7 @@ Add-UserPath (Join-Path $homeDir ".local" "share" "mise" "shims")
 # MISE_DISABLE_UPDATE_WARNING makes that lookup return early, but the
 # setting only exists from mise 2026.11 on (not in 2026.8.14, verified in
 # src/cli/version.rs at each tag); older versions just ignore it.
-# Upgrades happen on every re-run of this script (Update-Mise above).
+# Version changes happen through pins.psd1 (Update-Mise above).
 Set-UserEnvVar -Name "MISE_DISABLE_UPDATE_WARNING" -Value "1"
 
 Write-Log -Tag "mise" -Message "Verifying installation"

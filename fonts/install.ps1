@@ -15,9 +15,8 @@
 #   Linux:   .ttf files into ~/.local/share/fonts/<family>, then fc-cache.
 #
 # Skips the download entirely once the Regular face is installed. The
-# release asset is named plain "JetBrainsMono.zip" (no version), so
-# Install-PortableZip's filename cache would pin the first download
-# anyway - to update, delete the installed .ttf files and re-run.
+# version comes from pins.psd1 (NerdFont, SHA-256 checked); to update, bump
+# the pin, delete the installed .ttf files and re-run.
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
@@ -38,8 +37,7 @@ if (Test-Path (Join-Path $fontDir $regularFile)) {
 }
 
 $extractDir = Join-Path $paths.InstallDir "fonts" "JetBrainsMono"
-$url = Get-LatestGithubAsset -Repo "ryanoasis/nerd-fonts" -Pattern '^JetBrainsMono\.zip$'
-Install-PortableZip -Url $url -DestDir $extractDir -DownloadsDir $paths.DownloadsDir
+Install-PinnedZip -Pin (Get-Pin -Name "NerdFont") -DestDir $extractDir -DownloadsDir $paths.DownloadsDir -TimeoutSec 300 -Tag "fonts"
 
 $files = Get-ChildItem -Path $extractDir -Recurse -File -Filter $fileGlob
 if (-not $files) {
