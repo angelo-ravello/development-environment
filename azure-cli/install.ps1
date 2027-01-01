@@ -18,7 +18,12 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")
 
-$spec = Get-PinnedMiseSpec -Spec "github:Azure/azure-cli" -Key "AZURE_CLI__VERSION"   # pinned in defaults.properties
+# version_prefix: Microsoft tags releases azure-cli-<version>. mise's registry
+# entry `azure-cli` carries this option; a bare github:Azure/azure-cli spec
+# does not, and then looks for a tag "2.94.1" that does not exist (`mise
+# tool azure-cli` shows the registry's options; its other one only maps
+# windows-arm64 to the x64 zip).
+$spec = Get-PinnedMiseSpec -Spec "github:Azure/azure-cli[version_prefix=azure-cli-]" -Key "AZURE_CLI__VERSION"   # pinned in defaults.properties
 Invoke-MiseUse -Spec $spec -Replaces @("azure-cli") -Tag "azure-cli"
 
 # Telemetry is on by default (core.collect_telemetry) and some commands print

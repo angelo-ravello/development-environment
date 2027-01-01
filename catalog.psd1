@@ -20,7 +20,10 @@
 #                change cannot move a tool to another backend (the registry's
 #                neovim/eza are vfox plugins: Lua code, no checksum); only
 #                mise's built-in core tools (python, zig, java, node, rust)
-#                keep their short name. No install.ps1 at all.
+#                keep their short name. Carry over any `Tool Options`
+#                `mise tool <short name>` lists (e.g. azure-cli's
+#                [version_prefix=azure-cli-]): a bare backend spec loses
+#                them. No install.ps1 at all.
 #   Replaces     declarative only: older mise keys of the same tool (the
 #                registry short name it used before), removed by
 #                Invoke-MiseUse: `mise unuse --global --no-prune` BEFORE the
