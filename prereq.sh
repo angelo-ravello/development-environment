@@ -51,8 +51,9 @@ REPO_ROOT="$SCRIPT_DIR"
 log "Dotfiles repo: $REPO_ROOT"
 
 # --- Step 0: <repo root>/application.properties - interactive configuration -
-# Same file main.ps1 reads later via Get-BootstrapPaths - parsed here with
-# grep/cut since pwsh7 doesn't exist yet to use the PowerShell-side parser.
+# Same files main.ps1 reads later via Get-AppConfig (defaults.properties +
+# application.properties) - parsed here with grep/cut since pwsh7 doesn't
+# exist yet to use the PowerShell-side parser.
 #
 # Keys use a "<SECTION>__<KEY>" form; this script reads/asks only the LINUX__
 # section (DOWNLOADS_DIR, INSTALL_DIR, BACKUP_DIR) plus GIT__NAME/GIT__EMAIL/GIT__SSL_VERIFY and JAVA__VERSIONS/JAVA__DEFAULT.
@@ -65,24 +66,27 @@ log "Dotfiles repo: $REPO_ROOT"
 # Two more optional keys pin tool versions: RUST__VERSION (an exact x.y.z) and
 # NODE__VERSION (a major, e.g. 26); empty = latest Rust / current Node LTS.
 # Each path is an absolute Linux path (e.g. "/opt/tools/download") or a
-# relative fragment joined with $HOME - see application.properties.sample.
+# relative fragment joined with $HOME - see defaults.properties.
 #
+# Two layers: defaults.properties (tracked, every key's default) and
+# application.properties (per machine, gitignored, only overrides). A key
+# PRESENT in application.properties wins, even when empty.
 # Interactive session (stdin is a terminal):
-#   - file missing: ask for the eight values (Enter = the [default] shown),
-#     then GENERATE the file: header + only the LINUX__ block + GIT__ block + JAVA__ block;
-#   - file present: any missing/empty/invalid required key is asked first;
-#     then the resolved settings are shown with "Use these settings?
-#     [Y/n/e]" (e = edit: same questions, current values as defaults). The
-#     file is always rebuilt from the known keys, so other-OS/unknown keys
-#     are dropped (announced first) and the result is exactly one OS block.
-# Non-interactive: no prompts - the file is generated with the sample's
-# defaults when missing (empty git identity), an existing one is left
-# untouched (WARN if it has other-OS/unknown keys), and the script FAILS
-# listing the required keys still empty.
+#   - any key whose EFFECTIVE value is missing/empty/invalid is asked first
+#     (on a new machine that is normally just the git identity);
+#   - then every effective setting is shown, marked "default" or "override",
+#     with "Use these settings? [Y/n/e]" (e = edit: every key is asked, the
+#     current values as defaults). Saving rewrites application.properties
+#     with only the git identity and the values that differ from
+#     defaults.properties; other-OS/unknown keys are dropped (announced first).
+# Non-interactive: no prompts - a missing application.properties is created
+# with an empty git identity, an existing one is left untouched (WARN if it
+# has other-OS/unknown keys), and the script FAILS listing the keys whose
+# effective value is still missing or invalid.
 # Test hook: DEVENV_FORCE_INTERACTIVE=1 forces the interactive path even
 # with piped stdin (used to script answers in tests).
 CONFIG_FILE="$REPO_ROOT/application.properties"
-SAMPLE_FILE="$REPO_ROOT/application.properties.sample"
+DEFAULTS_FILE="$REPO_ROOT/defaults.properties"
 PATH_KEYS="LINUX__DOWNLOADS_DIR LINUX__INSTALL_DIR LINUX__BACKUP_DIR"
 REQUIRED_KEYS="$PATH_KEYS GIT__NAME GIT__EMAIL GIT__SSL_VERIFY JAVA__VERSIONS JAVA__DEFAULT"
 # The ONLY keys allowed to be empty/absent: local JDK homes (";"-separated), a
@@ -172,19 +176,30 @@ java_default_in_list() {
 
 current_java_versions() {
   # The list JAVA__DEFAULT must belong to: a fresh answer if there is one,
-  # else the file's value when valid, else the sample's. Normalized.
+  # else the effective value when valid, else defaults.properties'. Normalized.
   local v=""
   if [ -n "${VAL_JAVA__VERSIONS:-}" ]; then v="$(java_versions_norm "$VAL_JAVA__VERSIONS")"; fi
-  if [ -z "$v" ] && [ -f "$CONFIG_FILE" ]; then v="$(java_versions_norm "$(get_config_value JAVA__VERSIONS)")"; fi
-  if [ -z "$v" ]; then v="$(java_versions_norm "$(get_config_value JAVA__VERSIONS "$SAMPLE_FILE")")"; fi
+  if [ -z "$v" ]; then v="$(java_versions_norm "$(get_config_value JAVA__VERSIONS)")"; fi
+  if [ -z "$v" ]; then v="$(java_versions_norm "$(get_config_value JAVA__VERSIONS "$DEFAULTS_FILE")")"; fi
   printf '%s' "$v"
 }
 
+has_key() {
+  # $1 = key, $2 = file. Succeeds when the file exists and has a KEY= line.
+  [ -f "$2" ] && sed "1s/^$(printf '\357\273\277')//" "$2" | grep -qE "^[[:space:]]*${1}[[:space:]]*="
+}
+
 get_config_value() {
-  # $1 = full key, $2 = file (default: CONFIG_FILE). Prints the trimmed value
-  # of the first matching KEY=value line (empty if missing or empty). The
-  # `|| true` keeps `set -e`/pipefail from aborting on grep's no-match.
-  local key="$1" file="${2:-$CONFIG_FILE}"
+  # $1 = full key, $2 = file. Prints the trimmed value of the first matching
+  # KEY=value line (empty if missing or empty). Without $2: the EFFECTIVE
+  # value - application.properties when it has the key (even empty), else
+  # defaults.properties. The `|| true` keeps `set -e`/pipefail from aborting
+  # on grep's no-match.
+  local key="$1" file="${2:-}"
+  if [ -z "$file" ]; then
+    if has_key "$key" "$CONFIG_FILE"; then file="$CONFIG_FILE"; else file="$DEFAULTS_FILE"; fi
+  fi
+  [ -f "$file" ] || return 0
   # A UTF-8 BOM (Windows editors) on line 1 is stripped so a first-line key still matches.
   { sed "1s/^$(printf '\357\273\277')//" "$file" | grep -E "^[[:space:]]*${key}[[:space:]]*=" || true; } \
     | head -n1 | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/\r$//'
@@ -319,76 +334,56 @@ ask_setting() {
   done
 }
 
-write_config() {
-  # Builds the WHOLE file from the known keys: a short header, only THIS OS's
-  # block and the GIT block - so the result is always exactly one OS block.
+config_text() {
+  # Prints the WHOLE local file: a short header, the git identity and only the
+  # keys whose value differs from defaults.properties, grouped by section.
   # Never edited in place: other-OS/unknown keys and old comments are dropped.
   # A value comes from VAL_<key> (a fresh answer) when set, else from the
-  # current file, else from the sample. Values are read BEFORE the file is
-  # overwritten.
-  local key var tmp
+  # effective configuration.
+  local key var value section="" prefix
+  printf '%s\n' \
+    "# Per-machine overrides, generated by prereq.sh (Linux). Gitignored." \
+    "# Only your git identity and the values that differ from defaults.properties" \
+    "# (tracked: every key, its default and its documentation) are listed here;" \
+    "# any other key follows defaults.properties. Add a key to override it on this" \
+    "# machine (an empty value is an override too), delete it to follow the" \
+    "# default again, or re-run prereq.sh to be asked."
   for key in $ALL_KEYS; do
     var="VAL_$key"
-    if [ -n "${!var+x}" ]; then printf -v "CUR_$key" '%s' "${!var}"
-    elif [ -f "$CONFIG_FILE" ]; then printf -v "CUR_$key" '%s' "$(get_config_value "$key")"
-    else printf -v "CUR_$key" '%s' "$(get_config_value "$key" "$SAMPLE_FILE")"
-    fi
+    if [ -n "${!var+x}" ]; then value="${!var}"; else value="$(get_config_value "$key")"; fi
+    [ "$key" = GIT__SSL_VERIFY ] && value="$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')"
+    case "$key" in
+      GIT__NAME|GIT__EMAIL) ;;
+      *) if has_key "$key" "$DEFAULTS_FILE" && [ "$value" = "$(get_config_value "$key" "$DEFAULTS_FILE")" ]; then continue; fi ;;
+    esac
+    prefix="${key%%__*}"
+    if [ "$prefix" != "$section" ]; then printf '\n'; section="$prefix"; fi
+    printf '%s=%s\n' "$key" "$value"
   done
+}
+
+write_config() {
+  # Values are computed BEFORE the file is overwritten.
+  local key tmp
   tmp="$(mktemp)"
-  {
-    printf '%s\n' \
-      "# Per-machine configuration, generated by prereq.sh (Linux). Gitignored." \
-      "# Edit the values by hand, or re-run prereq.sh to be asked again." \
-      "# Format: KEY=value, no quoting. Paths are relative to your home folder or" \
-      "# absolute for this OS. Every value is required. Full documentation of every" \
-      "# key: application.properties.sample." \
-      "" \
-      "# Where downloaded archives are kept." \
-      "LINUX__DOWNLOADS_DIR=$CUR_LINUX__DOWNLOADS_DIR" \
-      "# Where portable tools are extracted (one subfolder per tool)." \
-      "LINUX__INSTALL_DIR=$CUR_LINUX__INSTALL_DIR" \
-      "# Where config files are moved before this repo overwrites them." \
-      "LINUX__BACKUP_DIR=$CUR_LINUX__BACKUP_DIR" \
-      "" \
-      "# Git identity, written to ~/.gitconfig.local by git/install.ps1." \
-      "GIT__NAME=$CUR_GIT__NAME" \
-      "GIT__EMAIL=$CUR_GIT__EMAIL" \
-      "# true|false. false turns OFF TLS certificate verification for every git" \
-      "# HTTPS remote (http.sslVerify=false in ~/.gitconfig.local): man-in-the-middle risk." \
-      "GIT__SSL_VERIFY=$(printf '%s' "$CUR_GIT__SSL_VERIFY" | tr '[:upper:]' '[:lower:]')" \
-      "" \
-      "# JDKs java/install.ps1 installs (Temurin majors, comma-separated) and the" \
-      "# one that is the system default (must be in the list). Same on every OS." \
-      "JAVA__VERSIONS=$CUR_JAVA__VERSIONS" \
-      "JAVA__DEFAULT=$CUR_JAVA__DEFAULT" \
-      "# OPTIONAL (may be empty = download): existing JDK homes, separated by ;" \
-      "# Each major must be in JAVA__VERSIONS. Example: /opt/jdk-21.0.2" \
-      "JAVA__LOCAL_PATHS=$CUR_JAVA__LOCAL_PATHS" \
-      "" \
-      "# OPTIONAL (may be empty = download): an existing Maven home." \
-      "MAVEN__LOCAL_PATH=$CUR_MAVEN__LOCAL_PATH" \
-      "" \
-      "# OPTIONAL version pins (may be empty): RUST__VERSION = exact Rust version" \
-      "# (e.g. 1.101.0; empty = latest), NODE__VERSION = Node major (e.g. 26; empty =" \
-      "# current LTS). Older installs of each are uninstalled by their stage." \
-      "RUST__VERSION=$CUR_RUST__VERSION" \
-      "# OPTIONAL: extra rustup targets added to that toolchain, comma-separated." \
-      "RUST__TARGETS=$CUR_RUST__TARGETS" \
-      "NODE__VERSION=$CUR_NODE__VERSION" \
-      "" \
-      "# OPTIONAL (may be empty = none): up to 9 folders for yazi's g 1 .. g 9 and nav's t," \
-      "# separated by ; - each absolute or starting with ~ (home). Example: ~/projects;/opt/work" \
-      "FOLDER__SHORTCUTS=$CUR_FOLDER__SHORTCUTS"
-  } > "$tmp"
+  config_text > "$tmp"
   cat "$tmp" > "$CONFIG_FILE"
   rm -f "$tmp"
   for key in $ALL_KEYS; do unset "VAL_$key"; done
 }
 
+value_source() {
+  # $1 = key. "default" / "override" marker for the settings table.
+  if ! has_key "$1" "$CONFIG_FILE"; then printf 'default'; return 0; fi
+  if has_key "$1" "$DEFAULTS_FILE" && [ "$(get_config_value "$1" "$CONFIG_FILE")" = "$(get_config_value "$1" "$DEFAULTS_FILE")" ]; then printf 'default'; return 0; fi
+  printf 'override'
+}
+
 extra_keys() {
   # $1 = file. Prints the keys outside this OS's block and GIT__* (the other
-  # OS's block or unknown ones), space separated.
+  # OS's block or unknown ones), space separated. A missing file has none.
   local key out=""
+  [ -f "$1" ] || return 0
   while IFS= read -r key; do
     case " $ALL_KEYS " in *" $key "*) ;; *) out="$out $key" ;; esac
   done < <(sed "1s/^$(printf '\357\273\277')//" "$1" | { grep -oE '^[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=' || true; } | tr -d ' \t\r=' | sort -u)
@@ -396,17 +391,12 @@ extra_keys() {
 }
 
 default_for() {
-  # $1 = key. Current file value if valid, else the sample's (paths) or
-  # `git config --global` (git identity).
-  local key="$1" value=""
-  [ -f "$CONFIG_FILE" ] && value="$(get_config_value "$key")"
+  # $1 = key. The effective value if valid, else defaults.properties' (paths)
+  # or `git config --global` (git identity).
+  local key="$1" value
+  value="$(get_config_value "$key")"
   case "$key" in
-    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS) ;;   # optional: the file's value, else empty
-    RUST__VERSION|RUST__TARGETS|NODE__VERSION)
-      # A pin absent from the file (older file) offers the sample's pin.
-      if [ ! -f "$CONFIG_FILE" ] || ! grep -qE "^[[:space:]]*${key}[[:space:]]*=" "$CONFIG_FILE"; then
-        value="$(get_config_value "$key" "$SAMPLE_FILE")"
-      fi ;;
+    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|NODE__VERSION) ;;   # optional: as is
     GIT__NAME)  [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.name 2>/dev/null || true)" ;;
     GIT__EMAIL) [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.email 2>/dev/null || true)" ;;
     GIT__SSL_VERIFY)
@@ -414,39 +404,30 @@ default_for() {
       case "$value" in true|false) ;; *) value="true" ;; esac ;;
     JAVA__VERSIONS) value="$(current_java_versions)" ;;
     JAVA__DEFAULT)
-      local list sample_default
+      local list base_default
       list="$(current_java_versions)"
       if ! java_default_in_list "$value" "$list"; then
-        sample_default="$(get_config_value JAVA__DEFAULT "$SAMPLE_FILE")"
-        if java_default_in_list "$sample_default" "$list"; then value="$sample_default"; else value="${list##*,}"; fi
+        base_default="$(get_config_value JAVA__DEFAULT "$DEFAULTS_FILE")"
+        if java_default_in_list "$base_default" "$list"; then value="$base_default"; else value="${list##*,}"; fi
       fi ;;
     *)
       if [ -n "$value" ] && [ -n "$(path_shape_error "$value")" ]; then value=""; fi
-      [ -z "$value" ] && value="$(get_config_value "$key" "$SAMPLE_FILE")" ;;
+      [ -z "$value" ] && value="$(get_config_value "$key" "$DEFAULTS_FILE")" ;;
   esac
   printf '%s' "$value"
 }
 
 invalid_keys() {
-  # Prints the required keys that are missing/empty/invalid in CONFIG_FILE.
-  # $1 = "ask-absent" (interactive): an OPTIONAL key missing from the file is
-  # listed too, so it is asked once. Optional keys may be empty; a non-empty
-  # one must pass local_paths_error.
-  local key value out="" present
+  # Prints the keys whose EFFECTIVE value is missing/empty/invalid. Optional
+  # keys may be empty; a non-empty one must pass its own check.
+  local key value out=""
   for key in $OPTIONAL_KEYS; do
     value="$(get_config_value "$key")"
-    present=0
-    grep -qE "^[[:space:]]*${key}[[:space:]]*=" "$CONFIG_FILE" && present=1
-    if [ "$present" = 0 ]; then [ "${1:-}" = "ask-absent" ] && out="$out $key"; continue; fi
-    if [ "$key" = "FOLDER__SHORTCUTS" ]; then
-      [ -n "$(shortcuts_error "$value")" ] && out="$out $key"
-      continue
-    fi
-    case "$key" in RUST__VERSION|RUST__TARGETS|NODE__VERSION)
-      [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key"
-      continue ;;
+    case "$key" in
+      FOLDER__SHORTCUTS) [ -n "$(shortcuts_error "$value")" ] && out="$out $key" ;;
+      RUST__VERSION|RUST__TARGETS|NODE__VERSION) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
+      *) [ -n "$(local_paths_error "$key" "$value")" ] && out="$out $key" ;;
     esac
-    [ -n "$(local_paths_error "$key" "$value")" ] && out="$out $key"
   done
   for key in $REQUIRED_KEYS; do
     value="$(get_config_value "$key")"
@@ -475,58 +456,44 @@ ask_and_store() {
 
 INTERACTIVE=0
 is_interactive && INTERACTIVE=1
+BLOCKS_TEXT="LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__"
 
-if [ ! -f "$CONFIG_FILE" ]; then
-  # application.properties is per machine and gitignored; it is generated
-  # here (only this OS's block + GIT__* + JAVA__*), never copied from the sample.
-  if [ ! -f "$SAMPLE_FILE" ]; then
-    log "ERROR" "Missing config file $CONFIG_FILE and its template $SAMPLE_FILE"
-    exit 1
-  fi
-  if [ "$INTERACTIVE" = 1 ]; then
-    log "No application.properties yet - answer the questions below (Enter keeps the [default]; every value is required)."
-    # shellcheck disable=SC2086
-    ask_and_store $ALL_KEYS
-    log "Created $CONFIG_FILE (only the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks) with your answers."
-  else
-    # Sample defaults for this OS's paths; git identity stays empty (the
-    # check below then fails by design - it can only be filled in by hand).
-    write_config
-    log "Non-interactive session: created $CONFIG_FILE with the sample's default values (only the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks)."
-  fi
+if [ ! -f "$DEFAULTS_FILE" ]; then
+  log "ERROR" "Missing $DEFAULTS_FILE (tracked defaults) - is the repo complete?"
+  exit 1
+fi
+
+if [ ! -f "$CONFIG_FILE" ] && [ "$INTERACTIVE" = 0 ]; then
+  # Only the (empty) git identity: the check below then fails by design.
+  write_config
+  log "Non-interactive session: created $CONFIG_FILE with an empty git identity (everything else follows defaults.properties)."
 fi
 
 if [ "$INTERACTIVE" = 1 ]; then
+  if [ ! -f "$CONFIG_FILE" ]; then
+    log "No application.properties yet - everything follows defaults.properties except what you set for this machine. Answer the questions below (Enter keeps the [default])."
+  fi
   EXTRA_WARNED=0
   while :; do
-    MISSING="$(invalid_keys ask-absent)"
+    MISSING="$(invalid_keys)"
     EXTRA="$(extra_keys "$CONFIG_FILE")"
     if [ -n "$EXTRA" ] && [ "$EXTRA_WARNED" = 0 ]; then
-      log "WARN" "$CONFIG_FILE has key(s) outside the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks (other OS or unknown): ${EXTRA// /, }. They will be REMOVED when the file is saved below."
+      log "WARN" "$CONFIG_FILE has key(s) outside the $BLOCKS_TEXT blocks (other OS or unknown): ${EXTRA// /, }. They will be REMOVED when the file is saved below."
       EXTRA_WARNED=1
     fi
     if [ -n "$MISSING" ]; then
-      log "WARN" "$CONFIG_FILE has missing/empty/invalid required value(s): ${MISSING// /, } - asking for them now."
+      log "WARN" "Missing/empty/invalid value(s): ${MISSING// /, } - asking for them now."
       # shellcheck disable=SC2086
       ask_and_store $MISSING
       log "Saved $CONFIG_FILE."
       continue
     fi
-    log "Current settings from $CONFIG_FILE:"
-    for key in $PATH_KEYS; do
-      printf '  %-24s %s\n' "$key" "$(resolve_configured_path "$key" "$(get_config_value "$key")")" >&2
+    log "Settings (defaults.properties + overrides from $CONFIG_FILE):"
+    for key in $ALL_KEYS; do
+      shown="$(get_config_value "$key")"
+      case " $PATH_KEYS " in *" $key "*) shown="$(resolve_configured_path "$key" "$shown")" ;; esac
+      printf '  %-24s %-9s %s\n' "$key" "$(value_source "$key")" "$shown" >&2
     done
-    printf '  %-24s %s\n' GIT__NAME "$(get_config_value GIT__NAME)" >&2
-    printf '  %-24s %s\n' GIT__EMAIL "$(get_config_value GIT__EMAIL)" >&2
-    printf '  %-24s %s\n' GIT__SSL_VERIFY "$(get_config_value GIT__SSL_VERIFY)" >&2
-    printf '  %-24s %s\n' JAVA__VERSIONS "$(get_config_value JAVA__VERSIONS)" >&2
-    printf '  %-24s %s\n' JAVA__DEFAULT "$(get_config_value JAVA__DEFAULT)" >&2
-    printf '  %-24s %s\n' JAVA__LOCAL_PATHS "$(get_config_value JAVA__LOCAL_PATHS)" >&2
-    printf '  %-24s %s\n' MAVEN__LOCAL_PATH "$(get_config_value MAVEN__LOCAL_PATH)" >&2
-    printf '  %-24s %s\n' RUST__VERSION "$(get_config_value RUST__VERSION)" >&2
-    printf '  %-24s %s\n' RUST__TARGETS "$(get_config_value RUST__TARGETS)" >&2
-    printf '  %-24s %s\n' NODE__VERSION "$(get_config_value NODE__VERSION)" >&2
-    printf '  %-24s %s\n' FOLDER__SHORTCUTS "$(get_config_value FOLDER__SHORTCUTS)" >&2
     CHOICE=""
     while [ -z "$CHOICE" ]; do
       ask "Use these settings? [Y/n/e]" "y"
@@ -538,10 +505,13 @@ if [ "$INTERACTIVE" = 1 ]; then
       esac
     done
     if [ "$CHOICE" = "y" ]; then
-      # Confirmed: a file with extra keys is normalized to the single-OS layout.
-      if [ -n "$EXTRA" ]; then
+      # Confirmed: normalize the file to overrides only (drops other-OS/unknown
+      # keys and values equal to defaults.properties) when that changes it.
+      CURRENT=""
+      [ -f "$CONFIG_FILE" ] && CURRENT="$(cat "$CONFIG_FILE")"
+      if [ "$(config_text)" != "$CURRENT" ]; then
         write_config
-        log "Saved $CONFIG_FILE without: ${EXTRA// /, }"
+        log "Saved $CONFIG_FILE with only your git identity and the overrides."
       fi
       break
     fi
@@ -556,14 +526,14 @@ if [ "$INTERACTIVE" = 1 ]; then
 else
   EXTRA="$(extra_keys "$CONFIG_FILE")"
   if [ -n "$EXTRA" ]; then
-    log "WARN" "$CONFIG_FILE has key(s) outside the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks (other OS or unknown): ${EXTRA// /, }. Left untouched (non-interactive); an interactive prereq run removes them."
+    log "WARN" "$CONFIG_FILE has key(s) outside the $BLOCKS_TEXT blocks (other OS or unknown): ${EXTRA// /, }. Left untouched (non-interactive); an interactive prereq run removes them."
   fi
   MISSING="$(invalid_keys)"
   if [ -n "$MISSING" ]; then
-    log "ERROR" "Non-interactive session and $CONFIG_FILE has missing/empty/invalid required value(s): ${MISSING// /, }. Fill them in (see application.properties.sample) or run prereq.sh from an interactive terminal."
+    log "ERROR" "Non-interactive session and missing/empty/invalid value(s): ${MISSING// /, }. Set them in $CONFIG_FILE (see defaults.properties) or run prereq.sh from an interactive terminal."
     exit 1
   fi
-  log "Non-interactive session: using the existing $CONFIG_FILE as is, no questions asked."
+  log "Non-interactive session: using defaults.properties + $CONFIG_FILE as is, no questions asked."
 fi
 
 # Resolve AFTER the prompts, so everything below (pwsh7 download/install)

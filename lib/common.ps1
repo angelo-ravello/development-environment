@@ -116,37 +116,50 @@ function Resolve-ConfiguredPath {
   return Join-Path $HomeDir $normalized
 }
 
-# Reads <repo root>/application.properties (per machine, gitignored; created
-# from application.properties.sample when missing) into a hashtable of every
-# KEY=value pair (keys like WINDOWS__INSTALL_DIR, LINUX__BACKUP_DIR,
-# GIT__NAME). Plain text on purpose: prereq.ps1 (Windows PowerShell 5.1) and
-# prereq.sh (bash) parse the same file by hand, before pwsh7 exists.
+# Reads one KEY=value file into a hashtable (empty hashtable when the file
+# does not exist). Plain text on purpose: prereq.ps1 (Windows PowerShell 5.1)
+# and prereq.sh (bash) parse the same files by hand, before pwsh7 exists.
 # Blank lines and lines starting with "#" are ignored; values are trimmed
 # and need no quoting. Empty values are kept (as empty strings).
-function Get-AppConfig {
-  # $PSScriptRoot is lib/ here (this file is dot-sourced from there), so the
-  # repo root is one level up.
-  $repoRoot = Split-Path -Parent $PSScriptRoot
-  $configPath = Join-Path $repoRoot "application.properties"
-  $samplePath = Join-Path $repoRoot "application.properties.sample"
-
-  # application.properties is per machine and gitignored; the tracked sample
-  # holds safe defaults relative to home. First run on a machine: create it
-  # from the sample (prereq.ps1/prereq.sh do the same, in their own runtimes).
-  if (-not (Test-Path -LiteralPath $configPath)) {
-    if (-not (Test-Path -LiteralPath $samplePath)) {
-      throw "Missing config file $configPath and its template $samplePath"
-    }
-    Copy-Item -LiteralPath $samplePath -Destination $configPath
-    Write-Log -Message "Created $configPath from application.properties.sample - edit it to change install locations and your git identity."
-  }
-
-  $config = @{}
-  foreach ($line in (Get-Content -LiteralPath $configPath)) {
+function Read-PropertiesFile {
+  param([Parameter(Mandatory)][string]$Path)
+  $values = @{}
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $values }
+  foreach ($line in (Get-Content -LiteralPath $Path)) {
     if ($line -match '^\s*#' -or $line -match '^\s*$') { continue }
-    if ($line -match '^\s*([A-Za-z0-9_]+)\s*=(.*)$') { $config[$matches[1]] = $matches[2].Trim() }
+    if ($line -match '^\s*([A-Za-z0-9_]+)\s*=(.*)$') { $values[$matches[1]] = $matches[2].Trim() }
   }
-  return $config
+  return $values
+}
+
+# The two configuration layers (see defaults.properties' header):
+#   Defaults  - <repo root>/defaults.properties, tracked, the same everywhere;
+#   Local     - <repo root>/application.properties, per machine, gitignored;
+#   Effective - Defaults with every key PRESENT in Local on top (an empty
+#               local value is an override too, e.g. "no pin" for RUST__VERSION);
+#   Source    - per effective key: "default", "local" (same value as the
+#               default) or "override" (differs from the default / local only).
+function Get-AppConfigLayers {
+  $repoRoot = Split-Path -Parent $PSScriptRoot
+  $defaultsPath = Join-Path $repoRoot "defaults.properties"
+  if (-not (Test-Path -LiteralPath $defaultsPath -PathType Leaf)) { throw "Missing $defaultsPath (tracked in git): restore it with 'git checkout -- defaults.properties'." }
+  $defaults = Read-PropertiesFile -Path $defaultsPath
+  $local = Read-PropertiesFile -Path (Join-Path $repoRoot "application.properties")
+  $effective = @{}
+  $source = @{}
+  foreach ($key in $defaults.Keys) { $effective[$key] = $defaults[$key]; $source[$key] = "default" }
+  foreach ($key in $local.Keys) {
+    $effective[$key] = $local[$key]
+    $source[$key] = if ($defaults.ContainsKey($key) -and $defaults[$key] -ceq $local[$key]) { "local" } else { "override" }
+  }
+  return [pscustomobject]@{ Defaults = $defaults; Local = $local; Effective = $effective; Source = $source }
+}
+
+# The effective configuration (defaults.properties + application.properties
+# overrides) as one hashtable of KEY=value pairs (WINDOWS__INSTALL_DIR,
+# GIT__NAME, JAVA__VERSIONS, ...).
+function Get-AppConfig {
+  return (Get-AppConfigLayers).Effective
 }
 
 # Returns one value from application.properties (see Get-AppConfig). A
@@ -159,10 +172,10 @@ function Get-AppConfigValue {
   )
   $config = Get-AppConfig
   if (-not $config.ContainsKey($Key)) {
-    throw "application.properties is missing key $Key (see application.properties.sample)"
+    throw "No value for $Key in application.properties or defaults.properties"
   }
   if ($Required -and [string]::IsNullOrWhiteSpace($config[$Key])) {
-    throw "application.properties has an empty value for $Key (see application.properties.sample)"
+    throw "$Key is empty (application.properties / defaults.properties)"
   }
   return $config[$Key]
 }
@@ -457,11 +470,11 @@ function New-YaziWrapperLines {
 }
 
 # Reads and validates JAVA__VERSIONS / JAVA__DEFAULT (required) and
-# JAVA__LOCAL_PATHS (optional, may be absent or empty) from application.properties.
+# JAVA__LOCAL_PATHS (optional, may be absent or empty) from the effective config.
 function Get-JavaConfig {
   $config = Get-AppConfig
   foreach ($key in @("JAVA__VERSIONS", "JAVA__DEFAULT")) {
-    if (-not $config.ContainsKey($key)) { throw "application.properties is missing key $key (see application.properties.sample)" }
+    if (-not $config.ContainsKey($key)) { throw "No value for $key in application.properties or defaults.properties" }
   }
   return ConvertTo-JavaConfig -Versions $config["JAVA__VERSIONS"] -Default $config["JAVA__DEFAULT"] -LocalPaths ([string]$config["JAVA__LOCAL_PATHS"])
 }
@@ -811,19 +824,21 @@ function Test-AppConfigComplete {
   if ($IsLinux) { $section = "LINUX" }
   if (-not $section) { throw "Unsupported OS: only Windows and Linux are supported." }
 
-  $config = Get-AppConfig
+  $layers = Get-AppConfigLayers
+  $config = $layers.Effective
+  $localConfig = $layers.Local
   $keys = @("${section}__DOWNLOADS_DIR", "${section}__INSTALL_DIR", "${section}__BACKUP_DIR", "GIT__NAME", "GIT__EMAIL", "GIT__SSL_VERIFY", "JAVA__VERSIONS", "JAVA__DEFAULT")
   # Only this OS's block + GIT__* are required. The other OS's keys are
   # ignored (a warning, not an error); prereq removes them when it saves.
   $otherPrefix = if ($section -eq "WINDOWS") { "LINUX__" } else { "WINDOWS__" }
-  $otherKeys = @($config.Keys | Where-Object { $_.StartsWith($otherPrefix) } | Sort-Object)
+  $otherKeys = @($localConfig.Keys | Where-Object { $_.StartsWith($otherPrefix) } | Sort-Object)
   if ($otherKeys.Count -gt 0) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties still has $otherPrefix keys ($($otherKeys -join ', ')) for the other OS - they are ignored here; the next interactive prereq run removes them."
   }
-  if ($config.Contains("CORPORATE__RESTRICTED")) {
+  if ($localConfig.Contains("CORPORATE__RESTRICTED")) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: CORPORATE__RESTRICTED is no longer used (it only controlled WezTerm, which this repo no longer installs) and is ignored; the next interactive prereq run removes it."
   }
-  if ([string]$config["YAZI__SHORTCUTS"]) {
+  if ([string]$localConfig["YAZI__SHORTCUTS"]) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: YAZI__SHORTCUTS was renamed to FOLDER__SHORTCUTS and is ignored - rename the key to keep your shortcuts."
   }
   $bad = @()
@@ -866,7 +881,7 @@ function Test-AppConfigComplete {
   }
   if ($bad.Count -gt 0) {
     $path = Join-Path (Split-Path -Parent $PSScriptRoot) "application.properties"
-    throw "$path is incomplete - fill in: $($bad -join ', '). Re-run prereq.ps1 (Windows) / prereq.sh (Linux) to be asked for them, or edit the file by hand (see application.properties.sample)."
+    throw "$path is incomplete - fill in: $($bad -join ', '). Re-run prereq.ps1 (Windows) / prereq.sh (Linux) to be asked for them, or set them in that file by hand (every key and its default: defaults.properties)."
   }
 }
 
@@ -889,7 +904,7 @@ function Get-BootstrapPaths {
   foreach ($name in @("DOWNLOADS_DIR", "INSTALL_DIR", "BACKUP_DIR")) {
     $key = "${section}__$name"
     if (-not $config.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($config[$key])) {
-      throw "application.properties is missing or has an empty value for $key (see application.properties.sample)"
+      throw "No value for $key in application.properties or defaults.properties"
     }
     $resolved[$name] = Resolve-ConfiguredPath -Value $config[$key] -HomeDir $homeDir -KeyName $key
   }

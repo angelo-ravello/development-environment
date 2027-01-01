@@ -16,7 +16,7 @@ $paths = Get-BootstrapPaths
 # tells the user what to fill in instead. No other key in the file is touched.
 function Set-GitIdentity {
   param([Parameter(Mandatory)][string]$GitCommand)
-  # A key missing entirely (application.properties older than the sample)
+  # A key missing entirely (neither defaults.properties nor the local file)
   # is treated like an empty one: warn, don't abort the git stage.
   $config = Get-AppConfig
   $name = $config["GIT__NAME"]
@@ -52,7 +52,7 @@ function Set-GitLocalValue {
 # Applies GIT__SSL_VERIFY from application.properties to ~/.gitconfig.local
 # (never the tracked gitconfig). false -> http.sslVerify=false there, with a
 # WARN on every run; true -> the key is removed again if present. A missing
-# key (application.properties older than the sample) is treated as true.
+# key (absent from both config layers) is treated as true.
 function Set-GitSslVerify {
   param([Parameter(Mandatory)][string]$GitCommand)
   $config = Get-AppConfig

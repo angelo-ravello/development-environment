@@ -4,10 +4,11 @@
 
 JDKs installed side by side with mise: Eclipse Temurin downloads, or JDKs you
 already have on disk. Which majors and which one is the default come from
-`application.properties` (same on both OSes):
+`defaults.properties`, overridable per machine in `application.properties`
+(same on both OSes):
 
 ```
-JAVA__VERSIONS=8,11,17,21,25
+JAVA__VERSIONS=8,21,25
 JAVA__DEFAULT=25
 JAVA__LOCAL_PATHS=
 ```
