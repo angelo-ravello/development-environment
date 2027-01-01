@@ -5,7 +5,8 @@
 # Runs under pwsh7 on both Windows and Linux. See vscode/README.md.
 #
 # Install (only when `code` is not found; an existing VS Code is never
-# reinstalled or downgraded, and VS Code keeps updating itself):
+# reinstalled, downgraded or upgraded; default.json turns VS Code's own update
+# checks to manual, so updating is Help > Check for Updates):
 #   Windows - the official per-user setup (VSCodeUserSetup, no admin) from
 #             update.code.visualstudio.com, run silently with a timeout.
 #   Linux   - the official x64 .tar.gz into INSTALL_DIR/vscode + its bin/
@@ -15,7 +16,8 @@
 # Set-JsonSettingValues, so the user's other settings stay):
 #   default.json      -> the Default profile's settings.json. Workspace Trust
 #                        off (no Restricted Mode prompt, every folder is
-#                        trusted), telemetry off. These are application-scope
+#                        trusted), telemetry off, update checks manual and
+#                        extension updates off. These are application-scope
 #                        settings: VS Code reads them only from the Default
 #                        profile, and they apply to every profile.
 #   lite.json         -> profile "Lite": its own empty extension set, AI and

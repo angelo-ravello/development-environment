@@ -6,8 +6,8 @@ Activada por defecto (`VSCODE__INSTALL=true`): forma parte de la `I` del dashboa
 `pwsh ./main.ps1 -Tool vscode` instala VS Code solo si falta (Windows: el
 instalador por usuario de Microsoft, sin admin; Linux: el `.tar.gz` oficial
 en `INSTALL_DIR/vscode`), luego configura Java/Maven, agrega dos perfiles y apaga Workspace Trust.
-Un VS Code existente nunca se reinstala, y VS Code se sigue actualizando
-solo. **Cierra todas las ventanas de VS Code antes de ejecutarlo**: un VS Code
+Un VS Code existente nunca se reinstala ni se actualiza, y VS Code ya no busca
+actualizaciones por su cuenta (ver "Actualizaciones" más abajo). **Cierra todas las ventanas de VS Code antes de ejecutarlo**: un VS Code
 abierto sobrescribe la lista de perfiles, así que los perfiles se omiten con
 un WARN.
 
@@ -129,6 +129,22 @@ Para volver a activarlo, ponlo en `true` en `Settings`.
 
 La telemetría también está apagada (`telemetry.telemetryLevel: off`,
 `workbench.enableExperiments: false`, `vscode/settings/default.json`).
+
+## Actualizaciones
+
+Sin búsquedas de actualizaciones en segundo plano ni avisos, ni de VS Code ni
+de sus extensiones (`vscode/settings/default.json`, configuraciones de
+aplicación, así que aplican a todos los perfiles):
+
+| Setting                              | Efecto                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| `update.mode: manual`                | Sin búsqueda automática; `Help > Check for Updates` sigue actualizando VS Code |
+| `update.showReleaseNotes: false`     | No abre la pestaña de novedades después de actualizar                          |
+| `extensions.autoCheckUpdates: false` | No busca actualizaciones de extensiones ni muestra el badge                    |
+| `extensions.autoUpdate: false`       | Las extensiones no se actualizan solas                                         |
+
+Para actualizar: `Help > Check for Updates` para VS Code, y la vista
+`Extensions` > `...` > `Check for Extension Updates` para las extensiones.
 
 ## Eliminar un perfil
 

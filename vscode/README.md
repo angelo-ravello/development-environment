@@ -6,7 +6,8 @@ On by default (`VSCODE__INSTALL=true`): part of the dashboard's `I` and `-All`; 
 installs VS Code only when it is missing (Windows: Microsoft's per-user
 setup, no admin; Linux: the official `.tar.gz` in `INSTALL_DIR/vscode`), then
 sets up Java/Maven, adds two profiles and turns off Workspace Trust. An existing VS Code is never
-reinstalled, and VS Code keeps updating itself. **Close every VS Code window
+reinstalled or upgraded, and VS Code no longer checks for updates on its own
+(see "Updates" below). **Close every VS Code window
 before running it**: a running VS Code overwrites the profile list, so the
 profiles are skipped with a WARN.
 
@@ -125,6 +126,22 @@ downloaded. To turn it back on, set it to `true` in `Settings`.
 
 Telemetry is off too (`telemetry.telemetryLevel: off`,
 `workbench.enableExperiments: false`, `vscode/settings/default.json`).
+
+## Updates
+
+No background update checks and no update notifications, for VS Code or its
+extensions (`vscode/settings/default.json`, application settings, so every
+profile gets them):
+
+| Setting                              | Effect                                                               |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| `update.mode: manual`                | No automatic check; `Help > Check for Updates` still updates VS Code |
+| `update.showReleaseNotes: false`     | No release notes tab after an update                                 |
+| `extensions.autoCheckUpdates: false` | No extension update checks or badge                                  |
+| `extensions.autoUpdate: false`       | Extensions are not updated on their own                              |
+
+To update: `Help > Check for Updates` for VS Code, and `Extensions` view >
+`...` > `Check for Extension Updates` for the extensions.
 
 ## Remove a profile
 
