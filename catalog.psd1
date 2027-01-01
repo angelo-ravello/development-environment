@@ -87,6 +87,11 @@
     # rumdl (aqua:rvben/rumdl): MD060 table alignment only; no telemetry,
     # its only update check is `rumdl vscode`, which nothing here runs.
     @{ Name = 'rumdl'; Needs = @('mise'); Description = 'rumdl: aligns markdown tables (<leader>cT in Neovim)'; Mise = @('rumdl') }
+    # d2 (registry d2 = aqua:d2lang/d2): diagram language; renders .d2 to SVG
+    # (PNG/PDF export downloads a headless browser on first use). No telemetry
+    # or update check in its source at v0.12.2; its only network access is
+    # fetching remote images a diagram references.
+    @{ Name = 'd2'; Needs = @('mise'); Description = 'D2 diagram language (d2 file.d2 file.svg)'; Mise = @('d2') }
     @{ Name = 'neovim'; Needs = @('mise', 'git', 'tree-sitter', 'node', 'ripgrep', 'fd', 'rumdl'); Command = 'nvim'; MiseTools = @('neovim'); Description = 'Neovim + LazyVim + config' }
 
     # --- Off by default (<NAME>__INSTALL=false): by number in the menu, -Tool, or set to true ---
