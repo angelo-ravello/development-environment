@@ -169,3 +169,30 @@ Set-GitSslVerify -GitCommand $gitCmd
 if ($IsWindows) {
   Set-GitLocalValue -GitCommand $gitCmd -Key "http.schannelCheckRevoke" -Value "best-effort"
 }
+
+# Windows, only for this repo's PortableGit: its system config
+# (<InstallDir>/git/etc/gitconfig) ships credential.helper=helper-selector,
+# which pops a window asking which helper to use the first time a
+# non-GitHub host (Azure DevOps, a corporate server) needs credentials.
+# The Git for Windows installer writes credential.helper=manager there
+# instead, so set that: Git Credential Manager (bundled with PortableGit)
+# stores credentials in the Windows Credential Manager. GitHub hosts are
+# unaffected: the tracked gitconfig resets their helper list to gh.
+# That file belongs to the portable install (no admin); another git's
+# system config (e.g. C:\Program Files\Git) is never touched.
+if ($IsWindows) {
+  $portableRoot = Join-Path $paths.InstallDir "git"
+  $gitRoot = Split-Path -Parent (Split-Path -Parent $gitCmd)
+  if ((Get-NormalizedPathEntry $gitRoot) -eq (Get-NormalizedPathEntry $portableRoot)) {
+    $current = & $gitCmd config --system --get-all credential.helper 2>$null
+    if (@($current).Count -eq 1 -and $current -eq "manager") {
+      Write-Log -Tag "git" -Message "OK: system credential.helper=manager in $portableRoot"
+    } else {
+      & $gitCmd config --system --replace-all credential.helper manager
+      if ($LASTEXITCODE -ne 0) { throw "git config --system credential.helper manager failed (exit $LASTEXITCODE)" }
+      Write-Log -Tag "git" -Message "SET: system credential.helper=manager in $portableRoot (was: $(@($current) -join ', '))"
+    }
+  } else {
+    Write-Log -Tag "git" -Message "git at $gitRoot is not this repo's PortableGit - its system credential.helper is left alone"
+  }
+}
