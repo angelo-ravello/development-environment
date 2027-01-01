@@ -8,7 +8,7 @@ vienen de `defaults.properties`, que puedes sobrescribir por máquina en
 `application.properties` (igual en los dos SO):
 
 ```
-JAVA__VERSIONS=8,21,25
+JAVA__VERSIONS=8,25
 JAVA__DEFAULT=25
 JAVA__LOCAL_PATHS=
 ```

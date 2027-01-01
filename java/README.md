@@ -8,7 +8,7 @@ already have on disk. Which majors and which one is the default come from
 (same on both OSes):
 
 ```
-JAVA__VERSIONS=8,21,25
+JAVA__VERSIONS=8,25
 JAVA__DEFAULT=25
 JAVA__LOCAL_PATHS=
 ```
