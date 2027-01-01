@@ -48,6 +48,16 @@ $tweaks = @(
   @{ Key = "AccountNotifications"; Path = (Join-Path $cv "Explorer" "Advanced"); Name = "Start_AccountNotifications"; Value = 0; Why = "No account notifications in Start" }
   @{ Key = "FileExtensions"; Path = (Join-Path $cv "Explorer" "Advanced"); Name = "HideFileExt"; Value = 0; Why = "Show file extensions" }
   @{ Key = "HiddenFiles"; Path = (Join-Path $cv "Explorer" "Advanced"); Name = "Hidden"; Value = 1; Why = "Show hidden files" }
+  # Explorer shows image/video thumbnails, not generic icons (Folder Options >
+  # View: "Always show icons, never thumbnails" unchecked).
+  @{ Key = "Thumbnails"; Path = (Join-Path $cv "Explorer" "Advanced"); Name = "IconsOnly"; Value = 0; Why = "Show thumbnails instead of icons" }
+  # Windows 11 right-click opens the classic (full) context menu directly,
+  # without "Show more options": an empty default value on this per-user COM
+  # registration hides the new menu's handler. Needs an Explorer restart.
+  # RemoveKey: -Restore deletes the whole CLSID key when this script created
+  # it (an InprocServer32 key left without its value is not the Windows
+  # default).
+  @{ Key = "ClassicContextMenu"; Path = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32"; Name = "(default)"; Value = ""; Type = "String"; RemoveKey = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"; Why = "Classic right-click menu (no 'Show more options')" }
   # Settings > System > Multitasking > "Show tabs from apps when snapping or
   # pressing Alt+Tab": 0 = 20 recent tabs, 1 = 5, 2 = 3, 3 = open windows
   # only. Stops Edge tabs showing up as separate windows in Alt+Tab/Snap.
@@ -61,8 +71,14 @@ $tweaks = @(
   @{ Key = "StartSuggestions"; Path = (Join-Path $cv "ContentDeliveryManager"); Name = "SystemPaneSuggestionsEnabled"; Value = 0; Why = "Suggestions in Start off" }
 )
 
+# Name "(default)" = the key's unnamed default value ($null when it is not set).
 function Get-RegValue {
   param([string]$Path, [string]$Name)
+  if ($Name -eq "(default)") {
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($null -eq $key -or $key.GetValueNames() -notcontains "") { return $null }
+    return $key.GetValue("")
+  }
   $item = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
   if ($null -eq $item) { return $null }
   return $item.$Name
@@ -106,7 +122,13 @@ if ($Restore) {
   $saved = Get-Content -LiteralPath $Restore -Raw | ConvertFrom-Json
   foreach ($entry in $saved.Registry) {
     $label = "$($entry.Path)\$($entry.Name)"
-    if ($null -eq $entry.Value) {
+    if ($entry.PSObject.Properties["RemoveKey"] -and $entry.RemoveKey) {
+      # The key did not exist before this script created it: remove all of it.
+      if ($PSCmdlet.ShouldProcess($entry.RemoveKey, "Remove key (was absent)")) {
+        Remove-Item -LiteralPath $entry.RemoveKey -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Log -Tag $tag -Message "Restored $($entry.RemoveKey) (key removed)"
+      }
+    } elseif ($null -eq $entry.Value) {
       if ($PSCmdlet.ShouldProcess($label, "Remove (was absent)")) {
         Remove-ItemProperty -LiteralPath $entry.Path -Name $entry.Name -ErrorAction SilentlyContinue
         Write-Log -Tag $tag -Message "Restored $label (removed)"
@@ -153,10 +175,12 @@ foreach ($t in $tweaks) {
     Write-Log -Tag $tag -Message "OK   $($t.Why)"
     continue
   }
-  if ($PSCmdlet.ShouldProcess($label, "Set $($t.Value) ($($t.Why))")) {
+  if ($PSCmdlet.ShouldProcess($label, "Set '$($t.Value)' ($($t.Why))")) {
     try {
+      # Recorded before the write: only a key this run creates is removed on -Restore.
+      $removeKey = ($t.RemoveKey -and -not (Test-Path -LiteralPath $t.RemoveKey)) ? $t.RemoveKey : $null
       Set-RegValue -Path $t.Path -Name $t.Name -Value $t.Value -Type $type
-      $backup.Registry += [ordered]@{ Path = $t.Path; Name = $t.Name; Value = $current; Type = $type }
+      $backup.Registry += [ordered]@{ Path = $t.Path; Name = $t.Name; Value = $current; Type = $type; RemoveKey = $removeKey }
       $changed++
       Write-Log -Tag $tag -Message "SET  $($t.Why) (${label}: $current -> $($t.Value))"
     } catch {
