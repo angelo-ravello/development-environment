@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Desactivada por defecto, solo Windows (`WINC__INSTALL=false`): no está en la `I` del dashboard ni en `-All`, salvo que pongas `WINC__INSTALL=true` en `application.properties`.
+Activada por defecto, solo Windows (`WINC__INSTALL=true`): forma parte de la `I` del dashboard y de `-All`; pon `WINC__INSTALL=false` en `application.properties` para dejarla fuera.
 [Winc](https://github.com/DEEIX-AI/Winc) es un editor de código nativo
 escrito en Rust con su propio toolkit de interfaz (GPL-3.0, primera versión en
 noviembre de 2026). Trae Git integrado, una terminal, preview de Markdown

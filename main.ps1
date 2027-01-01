@@ -20,8 +20,7 @@
 
   Every tool but mise and git has a <TOOL>__INSTALL switch (defaults.properties,
   overridable in application.properties). Tools set to false (by default
-  azure-cli, kubectl, rscode, vscode, toolbox, winc, windows-optimize,
-  edge-tabs) are NOT part of -All, of the dashboard's "I" nor of -Verify: the
+  rscode and toolbox) are NOT part of -All, of the dashboard's "I" nor of -Verify: the
   dashboard lists them in a separate "Other installs" section (pick them by
   number), and -Tool installs them when named (with a WARN).
 

@@ -40,7 +40,7 @@ Conventions:
 
 ## Script: `optimize.ps1`
 
-Applies the per-user registry tweaks below, idempotently. It only writes under `HKCU` (each key verified writable without elevation). It runs standalone, or from `main.ps1` as two "Other installs" entries, off by default (`WINDOWS_OPTIMIZE__INSTALL=false`, `EDGE_TABS__INSTALL=false`: not part of `-All` or the dashboard's `I` unless set to `true` in `application.properties`):
+Applies the per-user registry tweaks below, idempotently. It only writes under `HKCU` (each key verified writable without elevation). It runs standalone, or from `main.ps1` as two catalog entries, on by default (`WINDOWS_OPTIMIZE__INSTALL=true`, `EDGE_TABS__INSTALL=true`: part of `-All` and the dashboard's `I`; set them to `false` in `application.properties` to leave them out):
 
 | main.ps1 entry                                                | Runs                                                      |
 | ------------------------------------------------------------- | --------------------------------------------------------- |

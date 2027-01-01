@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-Off by default (`VSCODE__INSTALL=false`): not in the dashboard's `I` or `-All` unless you set `VSCODE__INSTALL=true` in `application.properties`. `pwsh ./main.ps1 -Tool vscode`
+On by default (`VSCODE__INSTALL=true`): part of the dashboard's `I` and `-All`; set `VSCODE__INSTALL=false` in `application.properties` to leave it out. `pwsh ./main.ps1 -Tool vscode`
 installs VS Code only when it is missing (Windows: Microsoft's per-user
 setup, no admin; Linux: the official `.tar.gz` in `INSTALL_DIR/vscode`), then
 sets up Java/Maven, adds two profiles and turns off Workspace Trust. An existing VS Code is never
