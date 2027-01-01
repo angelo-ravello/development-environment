@@ -120,9 +120,7 @@ los cambios de `YAZI_CONFIG_HOME` y del PATH solo llegan a procesos nuevos.
 
 1. Instala (las dependencias primero, en el mismo orden que `main.ps1`):
    ```
-   pwsh fzf/install.ps1
-   pwsh zoxide/install.ps1
-   pwsh yazi/install.ps1
+   pwsh ./main.ps1 -Tool fzf,zoxide,yazi
    ```
    En Windows, el log de yazi debería mostrar
    `Set-UserEnvVar: YAZI_CONFIG_HOME=...` y, solo en la primera ejecución,

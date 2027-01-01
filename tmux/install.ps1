@@ -39,7 +39,7 @@ Sync-DotLink -Source (Join-Path $PSScriptRoot "tmux.conf") -Target "~/.config/tm
 
 # Command palette (Alt+Shift+P in tmux.conf) = sainnhe/tmux-fzf, loaded by
 # TPM, which needs fzf on PATH (mise shims). fzf is installed by its own
-# stage (fzf/install.ps1), which main.ps1 runs before this one.
+# stage (catalog.psd1), which main.ps1 runs before this one.
 # tmux.conf falls back to tmux's plain command-prompt if either piece is
 # missing, so a missing fzf degrades the palette instead of breaking tmux.
 

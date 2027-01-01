@@ -18,10 +18,12 @@
   (pick them by number), and -Tool installs them when named.
 
   There is no external orchestration tool involved (no rotz, no dot.yaml
-  manifests) - this script IS the orchestrator. It calls each tool's own
-  install.ps1 directly. $Catalog below is the single source of truth: one
-  ordered table with every tool's name, folder, description, platform and
-  hard dependencies. Canonical order (also the order selections run in):
+  manifests) - this script IS the orchestrator. catalog.psd1 is the single
+  source of truth: one ordered table with every tool's name, description,
+  platform and hard dependencies. A simple tool is DECLARATIVE there (mise
+  specs, env vars, config files), installed by Install-CatalogTool
+  (lib/common.ps1); any other tool runs its own <folder>/install.ps1.
+  Canonical order (also the order selections run in):
 
     1. Environment variables ($DOTFILES, and on Windows only, XDG_*) -
        always runs first, whatever was selected.
@@ -53,8 +55,9 @@
   see exactly which stage was running and how long it had already been
   running for.
 
-  Each tool's own install.ps1 deploys its own config files (if any) by
-  calling Sync-DotLink directly - there's no separate "link" pass here.
+  Config files are deployed per tool with Sync-DotLink (a declarative
+  entry's Sync field, or the tool's own install.ps1) - there's no separate
+  "link" pass here.
 #>
 [CmdletBinding()]
 param(
@@ -71,57 +74,10 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
 
 . (Join-Path $PSScriptRoot "lib" "common.ps1")
 
-# --- Tool catalog: the ONE ordered table everything below derives from ------
-# Name/Folder: install script is <Folder>/install.ps1. Needs: hard
-# dependencies (names of other catalog entries). Hard: a failure aborts the
-# run (see header). Platform: all|windows|linux - informational only; the
-# install.ps1 of a platform-specific tool no-ops on the other OS.
-# Optional: left out of -All and the menu's "A"; shown in the menu's "Other
-# installs" section and installed only when picked there or named in -Tool.
-# Command: executable that proves the tool is already there when it is a
-# dependency (default: Name; ripgrep's is rg). Folder/Script/Arguments: the
-# script run for the stage (default <Name>/install.ps1, no arguments).
-function New-CatalogEntry {
-  param([string]$Name, [string]$Description, [string[]]$Needs = @(), [string]$Platform = "all", [switch]$Hard, [switch]$Optional, [string]$Command,
-    [string]$Folder, [string]$Script = "install.ps1", [hashtable]$Arguments = @{})
-  [pscustomobject]@{ Name = $Name; Folder = ($Folder ? $Folder : $Name); Script = $Script; Arguments = $Arguments; Description = $Description; Needs = $Needs; Platform = $Platform; Hard = [bool]$Hard; Optional = [bool]$Optional; Command = ($Command ? $Command : $Name) }
-}
-$Catalog = @(
-  New-CatalogEntry -Name "mise"             -Hard -Description "Tool/version manager; installs most tools below"
-  New-CatalogEntry -Name "git"              -Hard -Description "Portable Git (apt on Linux)"
-  New-CatalogEntry -Name "fonts"            -Description "JetBrainsMono Nerd Font, per-user"
-  New-CatalogEntry -Name "windows-terminal" -Platform "windows" -Description "Windows Terminal settings and keybindings"
-  New-CatalogEntry -Name "atac"             -Needs @("mise") -Description "ATAC API client (TUI)"
-  New-CatalogEntry -Name "gh"               -Needs @("mise") -Description "GitHub CLI"
-  New-CatalogEntry -Name "python"           -Needs @("mise") -Description "Python"
-  New-CatalogEntry -Name "rust"             -Needs @("mise") -Description "Rust toolchain, one pinned version (RUST__VERSION)"
-  New-CatalogEntry -Name "zig"              -Needs @("mise") -Description "Zig"
-  New-CatalogEntry -Name "java"             -Needs @("mise") -Description "JDKs (JAVA__VERSIONS; Temurin or JAVA__LOCAL_PATHS) + JAVA_HOME + certificates"
-  New-CatalogEntry -Name "maven"            -Needs @("mise") -Description "Apache Maven (latest, or MAVEN__LOCAL_PATH)"
-  New-CatalogEntry -Name "fzf"              -Needs @("mise") -Description "Fuzzy finder"
-  New-CatalogEntry -Name "zoxide"           -Needs @("mise") -Description "Smarter cd (recent directories)"
-  New-CatalogEntry -Name "yazi"             -Needs @("mise") -Description "Terminal file manager + config"
-  New-CatalogEntry -Name "nav"              -Needs @("mise", "fzf", "zoxide") -Platform "windows" -Description "Folder navigator t + cmd/pwsh helpers (z, zi, recents, pw5/pw7)"
-  New-CatalogEntry -Name "tmux"             -Needs @("mise", "git") -Platform "linux" -Description "tmux + config + plugins"
-  New-CatalogEntry -Name "lazygit"          -Needs @("mise") -Description "Git TUI (used by LazyVim)"
-  New-CatalogEntry -Name "lazysql"          -Needs @("mise") -Description "Terminal SQL client"
-  New-CatalogEntry -Name "tree-sitter"      -Needs @("mise") -Description "tree-sitter CLI (nvim-treesitter builds parsers with it)"
-  New-CatalogEntry -Name "node"             -Needs @("mise") -Description "Node.js, one pinned major (NODE__VERSION, else LTS); Mason uses it"
-  New-CatalogEntry -Name "ripgrep"          -Needs @("mise") -Command "rg" -Description "ripgrep (rg): Neovim's grep pickers"
-  New-CatalogEntry -Name "fd"               -Needs @("mise") -Description "fd: Neovim's file pickers"
-  New-CatalogEntry -Name "rumdl"            -Needs @("mise") -Description "rumdl: aligns markdown tables (<leader>cT in Neovim)"
-  New-CatalogEntry -Name "neovim"           -Needs @("mise", "git", "tree-sitter", "node", "ripgrep", "fd", "rumdl") -Description "Neovim + LazyVim + config"
-  # Optional ("Other installs": menu number or -Tool only). Keep them LAST:
-  # the menu numbers the whole catalog in this order.
-  New-CatalogEntry -Name "azure-cli"        -Needs @("mise") -Optional -Description "Azure CLI (az); login guide in azure-cli/README.md"
-  New-CatalogEntry -Name "kubectl"          -Needs @("mise") -Optional -Description "kubectl + Azure kubelogin (AKS)"
-  New-CatalogEntry -Name "rscode"           -Needs @("mise") -Optional -Description "RSCode editor (VS Code ported to Rust/GPUI) + Java/Maven extensions; see rscode/README.md"
-  New-CatalogEntry -Name "vscode"           -Optional -Command "code" -Description "VS Code (only if missing) + Java/Maven (LightWeight jdtls) + Lite and NoAI-NoGit profiles, Workspace Trust off"
-  New-CatalogEntry -Name "toolbox"          -Optional -Platform "windows" -Command "jetbrains-toolbox" -Description "JetBrains Toolbox App (only if missing, Windows), anonymous statistics off; see toolbox/README.md"
-  New-CatalogEntry -Name "winc"             -Needs @("mise") -Optional -Platform "windows" -Description "Winc editor (native, Rust; Windows), update checks off; see winc/README.md"
-  New-CatalogEntry -Name "windows-optimize" -Optional -Platform "windows" -Folder "windows" -Script "optimize.ps1" -Description "Per-user Windows tweaks (privacy, Start, Explorer, Alt+Tab); see windows/README.md"
-  New-CatalogEntry -Name "edge-tabs"        -Optional -Platform "windows" -Folder "windows" -Script "optimize.ps1" -Arguments @{ Tweak = @("EdgeTabsAltTab") } -Description "Only the Edge tweak: Alt+Tab shows windows, not every Edge tab"
-)
+# --- Tool catalog: catalog.psd1, the ONE ordered table everything below
+# derives from (fields and defaults documented at its top). Import-ToolCatalog
+# validates it and throws before anything runs when an entry is broken.
+$Catalog = Import-ToolCatalog -Path (Join-Path $PSScriptRoot "catalog.psd1") -RepoRoot $PSScriptRoot
 # What -All and the menu's "A" install: everything except the optional tools.
 $MenuCatalog = @($Catalog | Where-Object { -not $_.Optional })
 
@@ -330,15 +286,22 @@ if ($IsWindows) {
 # is soft: failures are logged and the run keeps going. -------------------
 foreach ($step in $plan) {
   $entry = $step.Tool
-  $installScript = Join-Path $RepoRoot $entry.Folder $entry.Script
-  $scriptArgs = $entry.Arguments
-  $action = { & $installScript @scriptArgs }.GetNewClosure()
+  if ($entry.Declarative) {
+    # Declarative entry (Mise/Env/Sync in catalog.psd1): the generic installer.
+    $action = { Install-CatalogTool -Entry $entry -RepoRoot $RepoRoot }.GetNewClosure()
+    $source = "catalog.psd1"
+  } else {
+    $installScript = Join-Path $RepoRoot $entry.Folder $entry.Script
+    $scriptArgs = $entry.Arguments
+    $action = { & $installScript @scriptArgs }.GetNewClosure()
+    $source = "$($entry.Folder)/$($entry.Script)"
+  }
 
   if ($entry.Hard) {
     Invoke-Stage -Name $entry.Name -Action $action | Out-Null
     $cmd = Get-Command $entry.Name -ErrorAction SilentlyContinue
     if (-not $cmd) {
-      throw "$($entry.Name) did not install correctly - '$($entry.Name)' not found on PATH after $($entry.Folder)/install.ps1 ran"
+      throw "$($entry.Name) did not install correctly - '$($entry.Name)' not found on PATH after $source ran"
     }
     Write-Log -Tag "bootstrap" -Message "$($entry.Name) executable: $($cmd.Source)"
     $results[$entry.Name] = $true

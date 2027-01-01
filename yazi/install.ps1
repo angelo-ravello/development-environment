@@ -14,7 +14,7 @@ Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "yazi") -Labe
 
 # yazi's built-in zoxide plugin ("Z" / "g z": jump to a recently visited
 # directory) needs zoxide and fzf on PATH. Both are installed by their own
-# stages (zoxide/install.ps1, fzf/install.ps1), which main.ps1 runs
+# stages (declarative entries in catalog.psd1), which main.ps1 runs
 # before this one.
 
 $paths = Get-BootstrapPaths

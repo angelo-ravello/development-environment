@@ -115,9 +115,7 @@ Run these from a **new terminal** after the install, because
 
 1. Install (dependencies first, same order as `main.ps1`):
    ```
-   pwsh fzf/install.ps1
-   pwsh zoxide/install.ps1
-   pwsh yazi/install.ps1
+   pwsh ./main.ps1 -Tool fzf,zoxide,yazi
    ```
    On Windows the yazi log should show
    `Set-UserEnvVar: YAZI_CONFIG_HOME=...` and, on the first run only,

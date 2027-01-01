@@ -634,19 +634,26 @@ lo que hacía este repo antes de agregar estas protecciones.
 
 ## Estructura del repo
 
-Cada carpeta de primer nivel es una herramienta: un `install.ps1` que
-instala la herramienta (con mise o una descarga portable) y, si tiene,
-despliega sus propios archivos de config con `Sync-DotLink`. No hay ningún
-archivo de manifiesto que describa herramientas o dependencias: la tabla de
-herramientas al principio de `main.ps1` es el único lugar que lista cada
-herramienta, su descripción y sus dependencias duras, en orden de
-instalación.
+`catalog.psd1` es el único lugar que lista cada herramienta, su
+descripción, plataforma y dependencias duras, en orden de instalación. Una
+herramienta simple es **declarativa** ahí (sus especificaciones de mise,
+las variables de entorno que apagan su telemetría/verificación de
+actualizaciones y los archivos de config que despliega) y no tiene script
+propio: la instala `Install-CatalogTool` (`lib/common.ps1`). Cualquier otra
+herramienta tiene una carpeta de primer nivel con un `install.ps1` que la
+instala (con mise o una descarga portable) y despliega sus propios archivos
+de config con `Sync-DotLink`. `main.ps1` valida el catálogo antes de
+ejecutar nada (campos desconocidos, scripts o archivos de config que
+faltan, dependencias de entradas posteriores) y se niega a arrancar si está
+roto.
 
 ```
 prereq.ps1        - Windows: instala pwsh7 (PS 5.1 de serie); no pasa el control
 prereq.sh         - Linux: instala pwsh7 (bash); no pasa el control
-main.ps1          - el orquestador: tabla de herramientas, menú/-All/-Tool/-List,
-                    orden de etapas, logs, resumen
+main.ps1          - el orquestador: menú/-All/-Tool/-List, orden de etapas,
+                    logs, resumen
+catalog.psd1      - la tabla de herramientas: orden, descripciones, dependencias y
+                    las herramientas declarativas (mise, variables de entorno, config)
 defaults.properties    - valores por defecto versionados: dirs WINDOWS__/LINUX__, identidad/SSL_VERIFY de GIT__, versiones/JDK locales de JAVA__, ruta local de MAVEN__, versiones de RUST__/NODE__, atajos de FOLDER__
 application.properties - valores por máquina que sobrescriben defaults.properties (en el gitignore)
 lib/
@@ -655,25 +662,33 @@ lib/
                     Get-BootstrapPaths, Get-LatestGithubAsset,
                     Install-PortableZip/TarGz, Add-UserPath, Set-UserEnvVar,
                     Invoke-ExternalCommand, Get-LocalJdkInfo,
-                    Get-LocalMavenInfo, Set-MiseLink)
+                    Get-LocalMavenInfo, Set-MiseLink, Import-ToolCatalog,
+                    Install-CatalogTool)
 <tool>/
-  install.ps1    - instala la herramienta, despliega su config con Sync-DotLink
+  install.ps1    - solo herramientas con script: la instala y despliega su config con Sync-DotLink
   README.md      - guía rápida en inglés (opcional)
   README.es.md   - la misma guía en español
-  <config files> - lo que despliegue el install.ps1 de esa herramienta
+  <config files> - lo que despliegue esa herramienta (su install.ps1 o el Sync del catálogo)
 ```
 
 ## Agregar una herramienta nueva
 
-1. Crea `<tool>/install.ps1`. Instala el binario (con mise si está en el
-   registro: `Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "<tool>")`;
-   si no, una descarga portable como `git`, con ramas
-   `$IsWindows`/`$IsLinux` solo donde los dos SO realmente difieren).
-   Despliega los archivos de config con `Sync-DotLink -Source ... -Target ... -BackupDir $paths.BackupDir`.
-2. Añádela a la tabla de herramientas (`$Catalog`) de `main.ps1`, en orden
-   de instalación: nombre, descripción, sus dependencias duras
-   (`-Needs @("mise")` si llama a mise) y `-Hard` solo si algo posterior
-   realmente no puede funcionar sin ella, como `mise`/`git`.
+1. Agrega una entrada a `catalog.psd1`, en orden de instalación: `Name`,
+   `Description`, sus dependencias duras (`Needs = @('mise')` si la instala
+   mise) y `Hard = $true` solo si algo posterior realmente no puede
+   funcionar sin ella, como `mise`/`git`. Las entradas `Optional = $true`
+   van al final.
+2. Si la instala mise y no necesita nada más que variables de entorno y
+   archivos de config, déjala **declarativa**: `Mise = @('<spec>')` (nombre
+   corto del registro, `aqua:<owner>/<repo>` o `github:<owner>/<repo>`),
+   `Env = @{ NAME = 'value' }` para sus interruptores de
+   telemetría/actualizaciones, y
+   `Sync = @(@{ Source = '<tool>/<file>'; Target = '~/...' })` para su config.
+   Si no, crea `<tool>/install.ps1` (una descarga portable como `git`, con
+   ramas `$IsWindows`/`$IsLinux` solo donde los dos SO realmente difieren)
+   y despliega su config con
+   `Sync-DotLink -Source ... -Target ... -BackupDir $paths.BackupDir`.
+   Prueba una herramienta con `pwsh ./main.ps1 -Tool <name>`.
 3. Si quieres poner tus *propios* ajustes encima de un repo clonado (como
    hace este repo con neovim/LazyVim), clónalo/actualízalo primero y después
    llama a `Sync-DotLink` solo para las subcarpetas/archivos que sobrescribes,

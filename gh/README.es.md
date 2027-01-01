@@ -6,7 +6,7 @@ Guía rápida de autenticación. Comandos verificados contra `gh --help` en la v
 
 ## Cómo lo conecta este repo
 
-- `gh/install.ps1` instala `gh` con mise y desactiva su telemetría y sus avisos de actualización (`GH_TELEMETRY=false`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1`).
+- La etapa `gh` (`catalog.psd1`) instala `gh` con mise y desactiva su telemetría y sus avisos de actualización (`GH_TELEMETRY=false`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1`).
 - `git/gitconfig` hace que **git siempre se autentique en GitHub a través de gh**: `credential.https://github.com.helper` y `credential.https://gist.github.com.helper` son `!gh auth git-credential`. Son las mismas entradas que escribe `gh auth setup-git`. Están versionadas porque `Sync-DotLink` vuelve a desplegar `~/.gitconfig`, y se perdería todo lo que `setup-git` hubiera agregado ahí. No ejecutes `gh auth setup-git`: ya no le queda nada que hacer.
 - La línea vacía `helper =` que va antes anula el helper genérico `cache` solo para GitHub. Los demás hosts siguen usando `cache`.
 - El token vive en el llavero del SO (Administrador de credenciales de Windows, o el llavero de Linux), no en un archivo.

@@ -1422,3 +1422,115 @@ function Set-UserEnvVar {
   }
   Set-Item -Path "Env:$Name" -Value $Value
 }
+
+# --- Tool catalog (catalog.psd1) ---------------------------------------------
+# Reads catalog.psd1, validates every entry and returns them in file order as
+# objects with every field filled in (defaults documented in catalog.psd1).
+# Throws one error listing every problem found, so a broken catalog fails
+# before anything is installed. -RepoRoot is where Sync sources and scripts
+# are checked (default: the repo this file belongs to).
+function Import-ToolCatalog {
+  param([string]$Path, [string]$RepoRoot)
+  if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
+  if (-not $Path) { $Path = Join-Path $RepoRoot "catalog.psd1" }
+  $data = Import-PowerShellDataFile -LiteralPath $Path
+  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Optional", "Command", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments")
+  $declarativeOnly = @("Env", "Sync", "Note")
+  $scriptedOnly = @("Folder", "Script", "Arguments")
+  $problems = [System.Collections.Generic.List[string]]::new()
+  $entries = [System.Collections.Generic.List[object]]::new()
+  $seen = @{}
+  $sawOptional = $false
+  $index = 0
+  foreach ($raw in @($data.Tools)) {
+    $index++
+    $label = if ($raw.Name) { "'$($raw.Name)'" } else { "#$index" }
+    foreach ($key in $raw.Keys) { if ($known -notcontains $key) { $problems.Add("$label has unknown field '$key'") } }
+    if (-not $raw.Name) { $problems.Add("entry #$index has no Name"); continue }
+    if ($seen.ContainsKey($raw.Name)) { $problems.Add("$label is listed twice") }
+    if (-not $raw.Description) { $problems.Add("$label has no Description") }
+    $platform = if ($raw.Platform) { [string]$raw.Platform } else { "all" }
+    if (@("all", "windows", "linux") -notcontains $platform) { $problems.Add("$label has Platform '$platform' (expected all, windows or linux)") }
+    foreach ($dep in @($raw.Needs)) {
+      if ($dep -and -not $seen.ContainsKey($dep)) { $problems.Add("$label needs '$dep', which is not an EARLIER entry") }
+    }
+    $optional = [bool]$raw.Optional
+    if ($optional) { $sawOptional = $true } elseif ($sawOptional) { $problems.Add("$label is not optional but comes after an optional entry (optional entries go last)") }
+    $mise = @($raw.Mise | Where-Object { $_ })
+    $declarative = $mise.Count -gt 0
+    if ($declarative) {
+      foreach ($key in $scriptedOnly) { if ($raw.ContainsKey($key)) { $problems.Add("$label has Mise and $key (a declarative entry has no script)") } }
+      foreach ($spec in $mise) { if ("$spec" -notmatch '^[A-Za-z0-9][A-Za-z0-9._/@:+-]*$') { $problems.Add("$label has an invalid Mise spec '$spec'") } }
+      if ($raw.Env -and $raw.Env -isnot [hashtable]) { $problems.Add("$label has an Env that is not a hashtable") }
+      foreach ($sync in @($raw.Sync | Where-Object { $_ })) {
+        if ($sync -isnot [hashtable] -or -not $sync.Source -or -not $sync.Target) { $problems.Add("$label has a Sync entry without Source and Target"); continue }
+        $source = Join-Path $RepoRoot ($sync.Source -replace '[\\/]', [System.IO.Path]::DirectorySeparatorChar)
+        if (-not (Test-Path -LiteralPath $source)) { $problems.Add("$label syncs '$($sync.Source)', which does not exist") }
+        if ($sync.Target -notmatch '^~[\\/]') { $problems.Add("$label syncs to '$($sync.Target)' (Target must start with ~/)") }
+      }
+    } else {
+      foreach ($key in $declarativeOnly) { if ($raw.ContainsKey($key)) { $problems.Add("$label has $key but no Mise ($key is for declarative entries)") } }
+      $folder = if ($raw.Folder) { [string]$raw.Folder } else { [string]$raw.Name }
+      $script = if ($raw.Script) { [string]$raw.Script } else { "install.ps1" }
+      if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot $folder $script) -PathType Leaf)) { $problems.Add("$label has neither Mise nor a script at $folder/$script") }
+    }
+    $seen[$raw.Name] = $true
+    $entries.Add([pscustomobject]@{
+        Name        = [string]$raw.Name
+        Description = [string]$raw.Description
+        Needs       = @($raw.Needs | Where-Object { $_ })
+        Platform    = $platform
+        Hard        = [bool]$raw.Hard
+        Optional    = $optional
+        Command     = if ($raw.Command) { [string]$raw.Command } else { [string]$raw.Name }
+        Declarative = $declarative
+        Mise        = $mise
+        Env         = if ($raw.Env -is [hashtable]) { $raw.Env } else { @{} }
+        Sync        = @($raw.Sync | Where-Object { $_ })
+        Note        = [string]$raw.Note
+        Folder      = if ($raw.Folder) { [string]$raw.Folder } else { [string]$raw.Name }
+        Script      = if ($raw.Script) { [string]$raw.Script } else { "install.ps1" }
+        Arguments   = if ($raw.Arguments -is [hashtable]) { $raw.Arguments } else { @{} }
+      })
+  }
+  if ($problems.Count -gt 0) { throw "Invalid tool catalog ${Path}:`n  - $($problems -join "`n  - ")" }
+  return $entries.ToArray()
+}
+
+# True when a catalog entry applies to the running OS.
+function Test-CatalogPlatform {
+  param([Parameter(Mandatory)]$Entry)
+  switch ($Entry.Platform) {
+    "windows" { return [bool]$IsWindows }
+    "linux"   { return [bool]$IsLinux }
+    default   { return $true }
+  }
+}
+
+# Installs a DECLARATIVE catalog entry: `mise use --global <spec>` for each
+# Mise spec, then its Env vars (Set-UserEnvVar), then its Sync files
+# (Sync-DotLink), then its Note. Idempotent like each of those steps. A
+# platform-specific entry no-ops (with a log line) on the other OS.
+function Install-CatalogTool {
+  param([Parameter(Mandatory)]$Entry, [string]$RepoRoot)
+  if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
+  if (-not $Entry.Declarative) { throw "Install-CatalogTool: '$($Entry.Name)' is a scripted entry (run $($Entry.Folder)/$($Entry.Script) instead)" }
+  if (-not (Test-CatalogPlatform -Entry $Entry)) {
+    Write-Log -Tag $Entry.Name -Message "Skipped: $($Entry.Name) is $($Entry.Platform)-only"
+    return
+  }
+  foreach ($spec in $Entry.Mise) {
+    Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", $spec) -Label "mise use --global $spec"
+  }
+  foreach ($name in ($Entry.Env.Keys | Sort-Object)) {
+    Set-UserEnvVar -Name $name -Value ([string]$Entry.Env[$name])
+  }
+  if ($Entry.Sync.Count -gt 0) {
+    $paths = Get-BootstrapPaths
+    foreach ($sync in $Entry.Sync) {
+      $source = Join-Path $RepoRoot ($sync.Source -replace '[\\/]', [System.IO.Path]::DirectorySeparatorChar)
+      Sync-DotLink -Source $source -Target $sync.Target -BackupDir $paths.BackupDir
+    }
+  }
+  if ($Entry.Note) { Write-Log -Tag $Entry.Name -Message $Entry.Note }
+}

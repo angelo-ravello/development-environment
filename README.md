@@ -588,18 +588,24 @@ repo used to do before these guards were added.
 
 ## Repo layout
 
-Each top-level folder is one tool: an `install.ps1` that installs the tool
-(via mise, or a portable download) and, if it has any, deploys its own
-config files via `Sync-DotLink`. There is no manifest file describing
-tools or dependencies - the tool table at the top of `main.ps1` is the
-single place that lists every tool, its description and its hard
-dependencies, in install order.
+`catalog.psd1` is the single place that lists every tool, its description,
+platform and hard dependencies, in install order. A simple tool is
+**declarative** there - its mise specs, the env vars that turn off its
+telemetry/update checks, and the config files it deploys - and has no
+script of its own: `Install-CatalogTool` (`lib/common.ps1`) installs it.
+Any other tool has a top-level folder with an `install.ps1` that installs
+it (via mise, or a portable download) and deploys its own config files via
+`Sync-DotLink`. `main.ps1` validates the catalog before running anything
+(unknown fields, missing scripts or config files, dependencies on later
+entries) and refuses to start when it is broken.
 
 ```
 prereq.ps1        - Windows: installs pwsh7 (stock PS 5.1); no hand-off
 prereq.sh         - Linux: installs pwsh7 (bash); no hand-off
-main.ps1          - the orchestrator: tool table, menu/-All/-Tool/-List,
-                    stage order, logging, summary
+main.ps1          - the orchestrator: menu/-All/-Tool/-List, stage order,
+                    logging, summary
+catalog.psd1      - the tool table: order, descriptions, dependencies, and
+                    the declarative tools (mise specs, env vars, config files)
 defaults.properties    - tracked defaults: WINDOWS__/LINUX__ dirs, GIT__ identity/SSL_VERIFY, JAVA__ versions/local JDKs, MAVEN__ local path, RUST__/NODE__ pins, FOLDER__ shortcuts
 application.properties - per-machine overrides of defaults.properties (gitignored)
 lib/
@@ -608,25 +614,31 @@ lib/
                     Get-BootstrapPaths, Get-LatestGithubAsset,
                     Install-PortableZip/TarGz, Add-UserPath, Set-UserEnvVar,
                     Invoke-ExternalCommand, Get-LocalJdkInfo,
-                    Get-LocalMavenInfo, Set-MiseLink)
+                    Get-LocalMavenInfo, Set-MiseLink, Import-ToolCatalog,
+                    Install-CatalogTool)
 <tool>/
-  install.ps1    - installs the tool, deploys its config via Sync-DotLink
+  install.ps1    - scripted tools only: installs the tool, deploys its config via Sync-DotLink
   README.md      - optional English cheat sheet
   README.es.md   - the same cheat sheet in Spanish
-  <config files> - whatever that tool's install.ps1 deploys
+  <config files> - whatever that tool deploys (its install.ps1 or catalog Sync)
 ```
 
 ## Adding a new tool
 
-1. Create `<tool>/install.ps1`. Install the binary (mise if it's in the
-   registry - `Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "<tool>")`
-   - otherwise a portable download like `git`, with
-   `$IsWindows`/`$IsLinux` branches only where the two OSes genuinely
-   differ). Deploy any config files with `Sync-DotLink -Source ... -Target ... -BackupDir $paths.BackupDir`.
-2. Add it to the tool table (`$Catalog`) in `main.ps1`, in install order:
-   name, description, its hard dependencies (`-Needs @("mise")` if it
-   calls mise) and `-Hard` only if something later genuinely can't work
-   without it, like `mise`/`git`.
+1. Add an entry to `catalog.psd1`, in install order: `Name`,
+   `Description`, its hard dependencies (`Needs = @('mise')` if mise
+   installs it) and `Hard = $true` only if something later genuinely can't
+   work without it, like `mise`/`git`. `Optional = $true` entries go last.
+2. If mise installs it and nothing else is needed beyond env vars and
+   config files, keep it **declarative**: `Mise = @('<spec>')` (registry
+   short name, `aqua:<owner>/<repo>` or `github:<owner>/<repo>`),
+   `Env = @{ NAME = 'value' }` for its telemetry/update-check switches, and
+   `Sync = @(@{ Source = '<tool>/<file>'; Target = '~/...' })` for its config.
+   Otherwise create `<tool>/install.ps1` (a portable download like `git`,
+   with `$IsWindows`/`$IsLinux` branches only where the two OSes genuinely
+   differ) and deploy its config with
+   `Sync-DotLink -Source ... -Target ... -BackupDir $paths.BackupDir`.
+   Test one tool with `pwsh ./main.ps1 -Tool <name>`.
 3. If you want to layer your *own* overrides on top of a cloned repo (like
    this repo does for neovim/LazyVim), clone/update it first, then call
    `Sync-DotLink` for just the subfolders/files you're overriding -

@@ -6,7 +6,7 @@ Cheat sheet for authentication. Commands checked against `gh --help` at the inst
 
 ## How this repo wires it
 
-- `gh/install.ps1` installs `gh` with mise and turns off its telemetry and update notices (`GH_TELEMETRY=false`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1`).
+- The `gh` stage (`catalog.psd1`) installs `gh` with mise and turns off its telemetry and update notices (`GH_TELEMETRY=false`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1`).
 - `git/gitconfig` makes **git always authenticate to GitHub through gh**: `credential.https://github.com.helper` and `credential.https://gist.github.com.helper` are `!gh auth git-credential`. These are the same entries `gh auth setup-git` writes. They are tracked because `~/.gitconfig` is redeployed by `Sync-DotLink`, which would drop anything `setup-git` added there. Do not run `gh auth setup-git`; there is nothing left for it to do.
 - The empty `helper =` line before it clears the generic `cache` helper for GitHub only. Other hosts still use `cache`.
 - The token lives in the OS keyring (Windows Credential Manager, or the Linux keyring), not in a file.
