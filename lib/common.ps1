@@ -1562,9 +1562,9 @@ function Import-ToolCatalog {
   if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
   if (-not $Path) { $Path = Join-Path $RepoRoot "catalog.psd1" }
   $data = Import-PowerShellDataFile -LiteralPath $Path
-  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Optional", "Command", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments")
+  $known = @("Name", "Description", "Needs", "Platform", "Hard", "Optional", "Command", "Mise", "Env", "Sync", "Note", "Folder", "Script", "Arguments", "MiseTools")
   $declarativeOnly = @("Env", "Sync", "Note")
-  $scriptedOnly = @("Folder", "Script", "Arguments")
+  $scriptedOnly = @("Folder", "Script", "Arguments", "MiseTools")
   $problems = [System.Collections.Generic.List[string]]::new()
   $entries = [System.Collections.Generic.List[object]]::new()
   $seen = @{}
@@ -1610,7 +1610,7 @@ function Import-ToolCatalog {
         Platform    = $platform
         Hard        = [bool]$raw.Hard
         Optional    = $optional
-        Command     = if ($raw.Command) { [string]$raw.Command } else { [string]$raw.Name }
+        Command     = if ($raw.ContainsKey("Command")) { [string]$raw.Command } else { [string]$raw.Name }
         Declarative = $declarative
         Mise        = $mise
         Env         = if ($raw.Env -is [hashtable]) { $raw.Env } else { @{} }
@@ -1619,6 +1619,7 @@ function Import-ToolCatalog {
         Folder      = if ($raw.Folder) { [string]$raw.Folder } else { [string]$raw.Name }
         Script      = if ($raw.Script) { [string]$raw.Script } else { "install.ps1" }
         Arguments   = if ($raw.Arguments -is [hashtable]) { $raw.Arguments } else { @{} }
+        MiseTools   = if ($declarative) { @($mise | ForEach-Object { ($_ -replace '\[.*$', '') -replace '@[^/]*$', '' }) } else { @($raw.MiseTools | Where-Object { $_ }) }
       })
   }
   if ($problems.Count -gt 0) { throw "Invalid tool catalog ${Path}:`n  - $($problems -join "`n  - ")" }
@@ -1661,4 +1662,71 @@ function Install-CatalogTool {
     }
   }
   if ($Entry.Note) { Write-Log -Tag $Entry.Name -Message $Entry.Note }
+}
+
+# mise's global tools: `mise ls --global --json` as a hashtable, tool key ->
+# array of { version, requested_version, installed, ... }. Empty when mise is
+# missing or fails (the status then falls back to the command check).
+function Get-MiseGlobalTools {
+  $mise = Get-Command mise -ErrorAction SilentlyContinue
+  if (-not $mise) { return @{} }
+  try {
+    $result = Invoke-ProcessWithTimeout -FilePath $mise.Source -Arguments @("ls", "--global", "--json") -TimeoutSec 60
+    if ($result.ExitCode -ne 0 -or -not $result.StdOut.Trim()) { return @{} }
+    return ($result.StdOut | ConvertFrom-Json -AsHashtable)
+  } catch {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "Could not read mise's global tools: $($_.Exception.Message)"
+    return @{}
+  }
+}
+
+# Installed status of one catalog entry. Pure: mise's data and the command
+# lookup are passed in (fixture-tested). Returns Status (OK | MISSING | SKIP
+# | N/A), Version (mise's installed versions, comma-separated) and Detail.
+#   SKIP    the entry is for the other OS;
+#   MISSING a mise tool it owns is not in mise's global config or not
+#           installed, or its Command is not on PATH;
+#   N/A     nothing to check (no Command and no mise tools: fonts, settings);
+#   OK      otherwise. Detail notes a Command found outside mise (another
+#           copy that shadows or replaces mise's).
+# -ResolveCommand gets a command name and returns its path, or $null.
+function Get-ToolStatus {
+  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{}, [Parameter(Mandatory)][scriptblock]$ResolveCommand, [bool]$IsWindowsHost = $IsWindows, [bool]$IsLinuxHost = $IsLinux)
+  $status = { param($s, $v, $d) [pscustomobject]@{ Name = $Entry.Name; Status = $s; Version = $v; Detail = $d } }
+  if (($Entry.Platform -eq "windows" -and -not $IsWindowsHost) -or ($Entry.Platform -eq "linux" -and -not $IsLinuxHost)) {
+    return (& $status "SKIP" "" "$($Entry.Platform) only")
+  }
+  $versions = @(); $problems = @()
+  foreach ($key in @($Entry.MiseTools)) {
+    $items = @($MiseTools[$key])
+    if (-not $MiseTools.ContainsKey($key) -or $items.Count -eq 0) { $problems += "$key not in mise's global config"; continue }
+    $installed = @($items | Where-Object { $_.installed })
+    if ($installed.Count -eq 0) { $problems += "$key $($items[0].requested_version) not installed"; continue }
+    $versions += @($installed | ForEach-Object { [string]$_.version })
+  }
+  $detail = ""
+  if ($Entry.Command) {
+    $path = & $ResolveCommand $Entry.Command
+    if (-not $path) { $problems += "$($Entry.Command) not on PATH" }
+    elseif (@($Entry.MiseTools).Count -gt 0 -and "$path" -notmatch '[\\/]mise[\\/]') { $detail = "$($Entry.Command) resolves to $path, not mise's" }
+  } elseif (@($Entry.MiseTools).Count -eq 0) {
+    return (& $status "N/A" "" "nothing to check")
+  }
+  $version = ($versions | Select-Object -Unique) -join ", "
+  if ($problems.Count -gt 0) { return (& $status "MISSING" $version ($problems -join "; ")) }
+  return (& $status "OK" $version $detail)
+}
+
+# Before a reinstall: `mise install --force <key>@<version>` for every
+# installed version of every mise tool the entry owns, so the stage that
+# runs next starts from freshly downloaded files. Tools not installed yet
+# are left to the stage itself.
+function Invoke-MiseReinstall {
+  param([Parameter(Mandatory)]$Entry, [hashtable]$MiseTools = @{})
+  foreach ($key in @($Entry.MiseTools)) {
+    foreach ($item in @($MiseTools[$key] | Where-Object { $_ -and $_.installed })) {
+      $spec = "$key@$($item.version)"
+      Invoke-ExternalCommand -Exe "mise" -Arguments @("install", "--force", $spec) -Label "mise install --force $spec"
+    }
+  }
 }

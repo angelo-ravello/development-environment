@@ -8,9 +8,13 @@
   NOT hand off to this script: open a NEW terminal afterwards (so the
   updated PATH is picked up) and run it yourself:
 
-    pwsh ./main.ps1                     interactive menu (pick tools)
+    pwsh ./main.ps1                     dashboard: configuration + every tool's
+                                        status, then I/R/V/numbers/Q
     pwsh ./main.ps1 -All                everything, non-interactive
     pwsh ./main.ps1 -Tool lazysql       one or more tools ("a,b" or -Tool a,b)
+    pwsh ./main.ps1 -All -Reinstall     same, forcing mise to re-download
+    pwsh ./main.ps1 -Verify             status of every tool; exit code 1
+                                        when one is MISSING (-Tool narrows it)
     pwsh ./main.ps1 -List               print the tools and exit
 
   Optional tools (azure-cli, kubectl, windows-optimize, edge-tabs) are NOT part of -All nor of the
@@ -63,7 +67,9 @@
 param(
   [switch]$All,
   [string[]]$Tool,
-  [switch]$List
+  [switch]$List,
+  [switch]$Verify,
+  [switch]$Reinstall
 )
 
 $ErrorActionPreference = "Stop"
@@ -136,12 +142,16 @@ function Get-InstallPlan {
     ForEach-Object { [pscustomobject]@{ Tool = $_; Reason = $wanted[$_.Name] } })
 }
 
-# Parses one line typed at the menu prompt. Action is all|quit|select|invalid.
+# Parses one line typed at the dashboard prompt. Action is
+# all|quit|select|reinstall|verify|invalid. I (install) and A (all, the old
+# menu's letter) both mean "all development tools".
 function ConvertFrom-MenuInput {
   param([string]$Text, [Parameter(Mandatory)][int]$Count)
   $trimmed = "$Text".Trim()
-  if ($trimmed -ieq "a") { return [pscustomobject]@{ Action = "all"; Indexes = @(); Error = $null } }
+  if ($trimmed -ieq "a" -or $trimmed -ieq "i") { return [pscustomobject]@{ Action = "all"; Indexes = @(); Error = $null } }
   if ($trimmed -ieq "q") { return [pscustomobject]@{ Action = "quit"; Indexes = @(); Error = $null } }
+  if ($trimmed -ieq "r") { return [pscustomobject]@{ Action = "reinstall"; Indexes = @(); Error = $null } }
+  if ($trimmed -ieq "v") { return [pscustomobject]@{ Action = "verify"; Indexes = @(); Error = $null } }
   $tokens = @($trimmed -split '[,\s]+' | Where-Object { $_ })
   if ($tokens.Count -eq 0) {
     return [pscustomobject]@{ Action = "invalid"; Indexes = @(); Error = "Nothing entered." }
@@ -150,7 +160,7 @@ function ConvertFrom-MenuInput {
   foreach ($token in $tokens) {
     $number = 0
     if (-not [int]::TryParse($token, [ref]$number) -or $number -lt 1 -or $number -gt $Count) {
-      return [pscustomobject]@{ Action = "invalid"; Indexes = @(); Error = "'$token' is not a number between 1 and $Count (or A / Q)." }
+      return [pscustomobject]@{ Action = "invalid"; Indexes = @(); Error = "'$token' is not a number between 1 and $Count (or I / R / V / Q)." }
     }
     $indexes += $number
   }
@@ -167,30 +177,101 @@ function Write-ToolList {
   }
 }
 
-# Interactive menu. Numbers run over the whole catalog: the main tools first,
-# then the optional ones under their own "Other installs" heading (they are
-# last in $Catalog). "A" selects only the main tools. Returns the selected
-# tool names, or $null when the user quits.
-function Read-ToolSelection {
+# Status of every catalog entry (Get-ToolStatus), mise read once.
+function Get-CatalogStatus {
   param([Parameter(Mandatory)][object[]]$Catalog)
+  $mise = Get-MiseGlobalTools
+  $resolve = { param($name) (Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+  $map = [ordered]@{}
+  foreach ($entry in $Catalog) { $map[$entry.Name] = Get-ToolStatus -Entry $entry -MiseTools $mise -ResolveCommand $resolve }
+  return [pscustomobject]@{ Mise = $mise; Status = $map }
+}
+
+# The effective configuration this run applies: this OS's keys and the
+# shared ones, in defaults.properties order, each marked default/override.
+function Write-ConfigSummary {
+  param([Parameter(Mandatory)][string]$RepoRoot)
+  $layers = Get-AppConfigLayers
+  $otherOs = $IsWindows ? "LINUX__" : "WINDOWS__"
+  $order = @(Get-Content -LiteralPath (Join-Path $RepoRoot "defaults.properties") |
+      ForEach-Object { if ($_ -match '^\s*([A-Za-z0-9_]+)\s*=') { $Matches[1] } })
+  $keys = @($order + @($layers.Effective.Keys | Sort-Object) | Select-Object -Unique | Where-Object { -not $_.StartsWith($otherOs) })
+  Write-Log -Tag "bootstrap" -Message "Configuration (defaults.properties + overrides from application.properties):"
+  foreach ($key in $keys) {
+    $source = ($layers.Source[$key] -eq "override") ? "override" : "default"
+    Write-Log -Tag "bootstrap" -Message ("  {0,-24} {1,-9} {2}" -f $key, $source, $layers.Effective[$key])
+  }
+}
+
+# Numbered status table: main tools first, then the optional ones under
+# their own heading (numbering runs over both, as the prompt expects).
+function Write-StatusTable {
+  param([Parameter(Mandatory)][object[]]$Entries, [Parameter(Mandatory)]$Status, [switch]$Numbered, [int]$Start = 1)
+  $i = $Start - 1
+  foreach ($entry in $Entries) {
+    $i++
+    $st = $Status[$entry.Name]
+    $version = "$($st.Version)"
+    if ($version.Length -gt 22) { $version = $version.Substring(0, 20) + ".." }
+    $prefix = $Numbered ? ("{0,2}. " -f $i) : "  "
+    $level = ($st.Status -eq "MISSING") ? "WARN" : "INFO"
+    Write-Log -Tag "bootstrap" -Level $level -Message ("{0}{1,-17} {2,-8} {3,-22} {4}{5}" -f $prefix, $entry.Name, $st.Status, $version, $entry.Description, (Get-PlatformLabel $entry.Platform))
+    if ($st.Detail -and $st.Status -ne "N/A" -and $st.Status -ne "SKIP") {
+      Write-Log -Tag "bootstrap" -Level $level -Message ("      -> {0}" -f $st.Detail)
+    }
+  }
+}
+
+# Prints the status of the given entries; returns the names that are MISSING.
+function Invoke-Verify {
+  param([Parameter(Mandatory)][object[]]$Entries, [Parameter(Mandatory)]$Status)
+  Write-Log -Tag "bootstrap" -Message "Verify:"
+  Write-StatusTable -Entries $Entries -Status $Status
+  $missing = @($Entries | Where-Object { $Status[$_.Name].Status -eq "MISSING" } | ForEach-Object { $_.Name })
+  if ($missing.Count -gt 0) {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "Verify: $($missing.Count) tool(s) MISSING: $($missing -join ', '). Install them with: pwsh ./main.ps1 -Tool $($missing -join ',')"
+  } else {
+    Write-Log -Tag "bootstrap" -Message "Verify: every tool checked is installed."
+  }
+  return $missing
+}
+
+# Interactive dashboard: the configuration this run applies and every
+# tool's status, then one action. Returns @{ Action = install|reinstall|
+# verify|quit; Names }. Numbers run over the whole catalog: main tools
+# first, then "Other installs" (optional, last in $Catalog). I (or A) =
+# all main tools; R asks which tools to reinstall.
+function Read-DashboardAction {
+  param([Parameter(Mandatory)][object[]]$Catalog, [Parameter(Mandatory)]$Status)
   $main = @($Catalog | Where-Object { -not $_.Optional })
   $other = @($Catalog | Where-Object { $_.Optional })
   $ordered = @($main) + @($other)
-  Write-Log -Tag "bootstrap" -Message "Development tools:"
-  Write-ToolList -Catalog $main -Numbered
+  Write-ConfigSummary -RepoRoot $PSScriptRoot
+  Write-Log -Tag "bootstrap" -Message "Development tools (status, installed version):"
+  Write-StatusTable -Entries $main -Status $Status -Numbered
   if ($other.Count -gt 0) {
-    Write-Log -Tag "bootstrap" -Message "Other installs (not included in A):"
-    Write-ToolList -Catalog $other -Numbered -Start ($main.Count + 1)
+    Write-Log -Tag "bootstrap" -Message "Other installs (not included in I):"
+    Write-StatusTable -Entries $other -Status $Status -Numbered -Start ($main.Count + 1)
   }
-  Write-Log -Tag "bootstrap" -Message "Enter A = all development tools, numbers separated by commas/spaces (e.g. 3,5 7), or Q = quit."
+  Write-Log -Tag "bootstrap" -Message "I = install/update all development tools, numbers = install those (e.g. 3,5 7), R = reinstall, V = verify, Q = quit."
   while ($true) {
-    $answer = Read-Host "Selection"
-    $parsed = ConvertFrom-MenuInput -Text $answer -Count $ordered.Count
+    $parsed = ConvertFrom-MenuInput -Text (Read-Host "Action") -Count $ordered.Count
     switch ($parsed.Action) {
-      "quit"   { return $null }
-      "all"    { return @($main.Name) }
-      "select" { return @($parsed.Indexes | ForEach-Object { $ordered[$_ - 1].Name }) }
-      default  { Write-Log -Tag "bootstrap" -Level "WARN" -Message "Invalid selection: $($parsed.Error)" }
+      "quit"   { return [pscustomobject]@{ Action = "quit"; Names = @() } }
+      "verify" { return [pscustomobject]@{ Action = "verify"; Names = @($main.Name) } }
+      "all"    { return [pscustomobject]@{ Action = "install"; Names = @($main.Name) } }
+      "select" { return [pscustomobject]@{ Action = "install"; Names = @($parsed.Indexes | ForEach-Object { $ordered[$_ - 1].Name }) } }
+      "reinstall" {
+        while ($true) {
+          $which = ConvertFrom-MenuInput -Text (Read-Host "Reinstall which? (I = all development tools, numbers, Q = back)") -Count $ordered.Count
+          if ($which.Action -eq "all") { return [pscustomobject]@{ Action = "reinstall"; Names = @($main.Name) } }
+          if ($which.Action -eq "select") { return [pscustomobject]@{ Action = "reinstall"; Names = @($which.Indexes | ForEach-Object { $ordered[$_ - 1].Name }) } }
+          if ($which.Action -eq "quit") { break }
+          Write-Log -Tag "bootstrap" -Level "WARN" -Message "Invalid selection: $($which.Error ? $which.Error : 'use I, numbers or Q')"
+        }
+        Write-Log -Tag "bootstrap" -Message "I = install/update all, numbers = install those, R = reinstall, V = verify, Q = quit."
+      }
+      default  { Write-Log -Tag "bootstrap" -Level "WARN" -Message "Invalid action: $($parsed.Error)" }
     }
   }
 }
@@ -220,11 +301,22 @@ if ($List) {
 }
 
 if ($All -and $Tool) { throw "-All and -Tool are mutually exclusive." }
+if ($Verify -and ($All -or $Reinstall)) { throw "-Verify only checks: it cannot be combined with -All or -Reinstall (use -Tool to narrow it)." }
 
 # Every required application.properties value (this OS's paths + git identity)
 # must be filled in - prereq.ps1/prereq.sh ask for them; this catches a
 # hand-edited or skipped file before anything is installed.
 Test-AppConfigComplete
+
+if ($Verify) {
+  $scope = $MenuCatalog
+  if ($Tool) {
+    $names = Resolve-ToolNames -Requested $Tool -Catalog $Catalog
+    $scope = @($Catalog | Where-Object { $names -contains $_.Name })
+  }
+  $missing = Invoke-Verify -Entries $scope -Status (Get-CatalogStatus -Catalog $scope).Status
+  exit ($missing.Count -gt 0 ? 1 : 0)
+}
 
 if ($All) {
   $selected = @($MenuCatalog.Name)
@@ -232,15 +324,28 @@ if ($All) {
   $selected = Resolve-ToolNames -Requested $Tool -Catalog $Catalog
   if ($selected.Count -eq 0) { throw "-Tool was given but no tool names were found in it. Use -List to see the valid names." }
 } else {
+  if ($Reinstall) { throw "-Reinstall needs -All or -Tool <name[,name...]> (or pick R in the dashboard)." }
   if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
-    throw "No interactive terminal available for the menu. Re-run with -All (everything) or -Tool <name[,name...]> (see -List)."
+    throw "No interactive terminal available for the dashboard. Re-run with -All (everything), -Tool <name[,name...]> (see -List) or -Verify."
   }
-  $selected = Read-ToolSelection -Catalog $Catalog
-  if ($null -eq $selected) {
-    Write-Log -Tag "bootstrap" -Message "Quit - nothing installed."
-    return
+  $dashboard = Read-DashboardAction -Catalog $Catalog -Status (Get-CatalogStatus -Catalog $Catalog).Status
+  switch ($dashboard.Action) {
+    "quit" {
+      Write-Log -Tag "bootstrap" -Message "Quit - nothing installed."
+      return
+    }
+    "verify" {
+      $scope = @($Catalog | Where-Object { $dashboard.Names -contains $_.Name })
+      $missing = Invoke-Verify -Entries $scope -Status (Get-CatalogStatus -Catalog $scope).Status
+      exit ($missing.Count -gt 0 ? 1 : 0)
+    }
+    "reinstall" { $Reinstall = $true }
   }
+  $selected = $dashboard.Names
 }
+
+# mise's view before anything runs, for -Reinstall's `mise install --force`.
+$miseBefore = $Reinstall ? (Get-MiseGlobalTools) : @{}
 
 $RepoRoot = $PSScriptRoot
 $HomeDir = Get-HomeDir
@@ -286,15 +391,29 @@ if ($IsWindows) {
 # is soft: failures are logged and the run keeps going. -------------------
 foreach ($step in $plan) {
   $entry = $step.Tool
+  $reinstallThis = $Reinstall -and $step.Reason -eq "selected"
   if ($entry.Declarative) {
     # Declarative entry (Mise/Env/Sync in catalog.psd1): the generic installer.
-    $action = { Install-CatalogTool -Entry $entry -RepoRoot $RepoRoot }.GetNewClosure()
+    $install = { Install-CatalogTool -Entry $entry -RepoRoot $RepoRoot }.GetNewClosure()
     $source = "catalog.psd1"
   } else {
     $installScript = Join-Path $RepoRoot $entry.Folder $entry.Script
     $scriptArgs = $entry.Arguments
-    $action = { & $installScript @scriptArgs }.GetNewClosure()
+    $install = { & $installScript @scriptArgs }.GetNewClosure()
     $source = "$($entry.Folder)/$($entry.Script)"
+  }
+  $action = $install
+  if ($reinstallThis) {
+    # Reinstall = mise re-downloads what it already has for this tool, then
+    # the normal stage runs (it is idempotent, so config files are re-checked
+    # and re-deployed if they differ). A tool mise does not manage just
+    # re-runs its stage.
+    $owned = @($entry.MiseTools | Where-Object { $miseBefore.ContainsKey($_) })
+    $action = {
+      if ($owned.Count -gt 0) { Invoke-MiseReinstall -Entry $entry -MiseTools $miseBefore }
+      else { Write-Log -Tag "bootstrap" -Message "$($entry.Name): not managed by mise - reinstall re-runs its stage" }
+      & $install
+    }.GetNewClosure()
   }
 
   if ($entry.Hard) {

@@ -9,8 +9,9 @@
 #   Platform     all (default) | windows | linux.
 #   Hard         $true = a failure aborts the run (mise, git).
 #   Optional     $true = not in -All nor the menu's "A".
-#   Command      executable that proves the tool is already there when it is
-#                a dependency (default: Name).
+#   Command      executable that proves the tool is installed (status,
+#                -Verify) and, for a dependency, that it is already there
+#                (default: Name; '' = the tool has no executable to check).
 #   Mise         DECLARATIVE tool: mise specs, each run as
 #                `mise use --global <spec>` (registry short name, aqua:...,
 #                github:...). No install.ps1 at all.
@@ -22,13 +23,16 @@
 #   Folder       SCRIPTED tool: folder of its script (default: Name).
 #   Script       SCRIPTED tool: script to run (default: install.ps1).
 #   Arguments    SCRIPTED tool: splatted to the script.
+#   MiseTools    SCRIPTED tool: the mise tool keys its script installs (as in
+#                `mise ls --global`), for the status column, -Verify and
+#                -Reinstall (`mise install --force`).
 # An entry is declarative when it has Mise, otherwise scripted.
 @{
   Tools = @(
     @{ Name = 'mise'; Hard = $true; Description = 'Tool/version manager; installs most tools below' }
     @{ Name = 'git'; Hard = $true; Description = 'Portable Git (apt on Linux)' }
-    @{ Name = 'fonts'; Description = 'JetBrainsMono Nerd Font, per-user' }
-    @{ Name = 'windows-terminal'; Platform = 'windows'; Description = 'Windows Terminal settings and keybindings' }
+    @{ Name = 'fonts'; Command = ''; Description = 'JetBrainsMono Nerd Font, per-user' }
+    @{ Name = 'windows-terminal'; Platform = 'windows'; Command = ''; Description = 'Windows Terminal settings and keybindings' }
 
     # ATAC has no registry short name; its GitHub releases ship per-OS
     # binaries that mise's generic github: backend picks automatically.
@@ -42,18 +46,18 @@
       Env = @{ GH_TELEMETRY = 'false'; GH_NO_UPDATE_NOTIFIER = '1'; GH_NO_EXTENSION_UPDATE_NOTIFIER = '1' } }
 
     @{ Name = 'python'; Needs = @('mise'); Description = 'Python'; Mise = @('python') }
-    @{ Name = 'rust'; Needs = @('mise'); Description = 'Rust toolchain, one pinned version (RUST__VERSION) + Windows build tools (RUST__BUILD_TOOLS)' }
+    @{ Name = 'rust'; Needs = @('mise'); Command = 'rustc'; MiseTools = @('rust'); Description = 'Rust toolchain, one pinned version (RUST__VERSION) + Windows build tools (RUST__BUILD_TOOLS)' }
     @{ Name = 'zig'; Needs = @('mise'); Description = 'Zig'; Mise = @('zig') }
-    @{ Name = 'java'; Needs = @('mise'); Description = 'JDKs (JAVA__VERSIONS; Temurin or JAVA__LOCAL_PATHS) + JAVA_HOME + certificates' }
-    @{ Name = 'maven'; Needs = @('mise'); Description = 'Apache Maven (latest, or MAVEN__LOCAL_PATH)' }
+    @{ Name = 'java'; Needs = @('mise'); MiseTools = @('java'); Description = 'JDKs (JAVA__VERSIONS; Temurin or JAVA__LOCAL_PATHS) + JAVA_HOME + certificates' }
+    @{ Name = 'maven'; Needs = @('mise'); Command = 'mvn'; MiseTools = @('maven'); Description = 'Apache Maven (latest, or MAVEN__LOCAL_PATH)' }
 
     # fzf (aqua:junegunn/fzf): yazi's zoxide jump and tmux's palette use it.
     @{ Name = 'fzf'; Needs = @('mise'); Description = 'Fuzzy finder'; Mise = @('fzf') }
     # zoxide (aqua:ajeetdsouza/zoxide): fed from yazi (update_db) and nav.
     @{ Name = 'zoxide'; Needs = @('mise'); Description = 'Smarter cd (recent directories)'; Mise = @('zoxide') }
-    @{ Name = 'yazi'; Needs = @('mise'); Description = 'Terminal file manager + config' }
-    @{ Name = 'nav'; Needs = @('mise', 'fzf', 'zoxide'); Platform = 'windows'; Description = 'Folder navigator t + cmd/pwsh helpers (z, zi, recents, pw5/pw7)' }
-    @{ Name = 'tmux'; Needs = @('mise', 'git'); Platform = 'linux'; Description = 'tmux + config + plugins' }
+    @{ Name = 'yazi'; Needs = @('mise'); MiseTools = @('yazi'); Description = 'Terminal file manager + config' }
+    @{ Name = 'nav'; Needs = @('mise', 'fzf', 'zoxide'); Platform = 'windows'; Command = 't'; Description = 'Folder navigator t + cmd/pwsh helpers (z, zi, recents, pw5/pw7)' }
+    @{ Name = 'tmux'; Needs = @('mise', 'git'); Platform = 'linux'; MiseTools = @('tmux'); Description = 'tmux + config + plugins' }
 
     # lazygit: LazyVim's <leader>gg. config.yml turns off its release check;
     # target = `lazygit --print-config-dir` (XDG_CONFIG_HOME is set on Windows).
@@ -70,7 +74,7 @@
     # tree-sitter (aqua:tree-sitter/tree-sitter): nvim-treesitter's main
     # branch compiles parsers with the real CLI (>= 0.26.1, not npm's).
     @{ Name = 'tree-sitter'; Needs = @('mise'); Description = 'tree-sitter CLI (nvim-treesitter builds parsers with it)'; Mise = @('tree-sitter') }
-    @{ Name = 'node'; Needs = @('mise'); Description = 'Node.js, one pinned major (NODE__VERSION, else LTS); Mason uses it' }
+    @{ Name = 'node'; Needs = @('mise'); MiseTools = @('node'); Description = 'Node.js, one pinned major (NODE__VERSION, else LTS); Mason uses it' }
     # ripgrep (aqua:BurntSushi/ripgrep): snacks grep pickers and grug-far.
     @{ Name = 'ripgrep'; Needs = @('mise'); Command = 'rg'; Description = "ripgrep (rg): Neovim's grep pickers"; Mise = @('ripgrep') }
     # fd (aqua:sharkdp/fd): snacks file pickers.
@@ -78,20 +82,20 @@
     # rumdl (aqua:rvben/rumdl): MD060 table alignment only; no telemetry,
     # its only update check is `rumdl vscode`, which nothing here runs.
     @{ Name = 'rumdl'; Needs = @('mise'); Description = 'rumdl: aligns markdown tables (<leader>cT in Neovim)'; Mise = @('rumdl') }
-    @{ Name = 'neovim'; Needs = @('mise', 'git', 'tree-sitter', 'node', 'ripgrep', 'fd', 'rumdl'); Description = 'Neovim + LazyVim + config' }
+    @{ Name = 'neovim'; Needs = @('mise', 'git', 'tree-sitter', 'node', 'ripgrep', 'fd', 'rumdl'); Command = 'nvim'; MiseTools = @('neovim'); Description = 'Neovim + LazyVim + config' }
 
     # --- Optional: only by number in the menu or named in -Tool ---
-    @{ Name = 'azure-cli'; Needs = @('mise'); Optional = $true; Description = 'Azure CLI (az); login guide in azure-cli/README.md' }
+    @{ Name = 'azure-cli'; Needs = @('mise'); Optional = $true; Command = 'az'; MiseTools = @('azure-cli'); Description = 'Azure CLI (az); login guide in azure-cli/README.md' }
     # kubectl (aqua:kubernetes/kubernetes/kubectl) + azure-kubelogin
     # (aqua:Azure/kubelogin, NOT the registry's `kubelogin` = int128's OIDC
     # plugin with the same binary name). Neither has telemetry.
     @{ Name = 'kubectl'; Needs = @('mise'); Optional = $true; Description = 'kubectl + Azure kubelogin (AKS)'; Mise = @('kubectl', 'azure-kubelogin')
       Note = 'Open a NEW terminal. AKS: az aks get-credentials, then kubelogin convert-kubeconfig (see kubectl/README.md).' }
-    @{ Name = 'rscode'; Needs = @('mise'); Optional = $true; Description = 'RSCode editor (VS Code ported to Rust/GPUI) + Java/Maven extensions; see rscode/README.md' }
+    @{ Name = 'rscode'; Needs = @('mise'); Optional = $true; MiseTools = @('github:rokartur/rscode'); Description = 'RSCode editor (VS Code ported to Rust/GPUI) + Java/Maven extensions; see rscode/README.md' }
     @{ Name = 'vscode'; Optional = $true; Command = 'code'; Description = 'VS Code (only if missing) + Java/Maven (LightWeight jdtls) + Lite and NoAI-NoGit profiles, Workspace Trust off' }
-    @{ Name = 'toolbox'; Optional = $true; Platform = 'windows'; Command = 'jetbrains-toolbox'; Description = 'JetBrains Toolbox App (only if missing, Windows), anonymous statistics off; see toolbox/README.md' }
-    @{ Name = 'winc'; Needs = @('mise'); Optional = $true; Platform = 'windows'; Description = 'Winc editor (native, Rust; Windows), update checks off; see winc/README.md' }
-    @{ Name = 'windows-optimize'; Optional = $true; Platform = 'windows'; Folder = 'windows'; Script = 'optimize.ps1'; Description = 'Per-user Windows tweaks (privacy, Start, Explorer, Alt+Tab); see windows/README.md' }
-    @{ Name = 'edge-tabs'; Optional = $true; Platform = 'windows'; Folder = 'windows'; Script = 'optimize.ps1'; Arguments = @{ Tweak = @('EdgeTabsAltTab') }; Description = 'Only the Edge tweak: Alt+Tab shows windows, not every Edge tab' }
+    @{ Name = 'toolbox'; Optional = $true; Platform = 'windows'; Command = ''; Description = 'JetBrains Toolbox App (only if missing, Windows), anonymous statistics off; see toolbox/README.md' }
+    @{ Name = 'winc'; Needs = @('mise'); Optional = $true; Platform = 'windows'; MiseTools = @('github:DEEIX-AI/Winc'); Description = 'Winc editor (native, Rust; Windows), update checks off; see winc/README.md' }
+    @{ Name = 'windows-optimize'; Optional = $true; Platform = 'windows'; Command = ''; Folder = 'windows'; Script = 'optimize.ps1'; Description = 'Per-user Windows tweaks (privacy, Start, Explorer, Alt+Tab); see windows/README.md' }
+    @{ Name = 'edge-tabs'; Optional = $true; Platform = 'windows'; Command = ''; Folder = 'windows'; Script = 'optimize.ps1'; Arguments = @{ Tweak = @('EdgeTabsAltTab') }; Description = 'Only the Edge tweak: Alt+Tab shows windows, not every Edge tab' }
   )
 }

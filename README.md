@@ -50,7 +50,7 @@ for that; it was removed - see "Why no external tool" below.)
 
 **Optional tools** (`azure-cli`, `kubectl`, `rscode`, `vscode`, and on Windows `toolbox` / `winc` / `windows-optimize` /
 `edge-tabs`, see [`windows/README.md`](windows/README.md)) are not part of `-All` nor of
-the menu's `A`. The menu lists them under a separate "Other installs"
+the dashboard's `I`. The dashboard lists them under a separate "Other installs"
 heading (pick them by number), and `-Tool azure-cli,kubectl` installs them
 directly. `-List` shows them separately too.
 
@@ -101,18 +101,45 @@ Then open a **new terminal** (so the updated PATH is picked up) and, from
 the repo root:
 
 ```
-pwsh ./main.ps1                  # interactive menu: pick tools by number
+pwsh ./main.ps1                  # dashboard: configuration + status, then an action
 pwsh ./main.ps1 -All             # everything, non-interactive
+pwsh ./main.ps1 -Verify          # status of every tool; exit code 1 if one is MISSING
+pwsh ./main.ps1 -Tool fd -Reinstall   # mise re-downloads it, then the stage runs
 pwsh ./main.ps1 -Tool lazysql    # one tool (dependencies are added if missing)
 pwsh ./main.ps1 -Tool neovim,fonts   # several tools (comma-separated)
 pwsh ./main.ps1 -List            # print the tools and exit
 pwsh ./main.ps1 -Tool azure-cli,kubectl   # optional tools: only installed this way
 ```
 
-The menu lists every tool with a number; type `A` for all, numbers
-separated by commas/spaces (e.g. `3,5 7`) for specific tools, or `Q` to
-quit. Invalid input just asks again. With no terminal attached (CI, piped
-input) the menu refuses to run and tells you to use `-All` or `-Tool`.
+The dashboard first prints the configuration this run applies (every key
+from `defaults.properties` with your overrides, each marked `default` or
+`override`), then every tool with a number, its status and its installed
+version:
+
+| Status    | Meaning                                                                   |
+| --------- | ------------------------------------------------------------------------- |
+| `OK`      | Installed (mise has it, and its command is on PATH)                       |
+| `MISSING` | Not in mise's global config, not installed, or its command is not on PATH |
+| `N/A`     | Nothing to check (fonts, settings-only stages)                            |
+| `SKIP`    | For the other OS                                                          |
+
+A line `-> <command> resolves to ..., not mise's` under a tool means another
+copy (winget, scoop, a manual install) comes first on PATH. Then pick one
+action:
+
+| Input        | Action                                                                                |
+| ------------ | ------------------------------------------------------------------------------------- |
+| `I` (or `A`) | Install/update every development tool (not the "Other installs")                      |
+| `3,5 7`      | Install those tools                                                                   |
+| `R`          | Reinstall: asks which (`I` or numbers); mise re-downloads them, then their stages run |
+| `V`          | Verify: print the statuses again and exit (code 1 if one is `MISSING`)                |
+| `Q`          | Quit                                                                                  |
+
+Invalid input just asks again. With no terminal attached (CI, piped input)
+the dashboard refuses to run and tells you to use `-All`, `-Tool` or
+`-Verify`. Reinstall forces `mise install --force` for the versions mise
+already has; a tool mise does not manage just re-runs its stage (every stage
+is idempotent).
 
 Since git itself might not exist yet on a fresh machine, you can also just
 copy this folder onto the new machine (USB drive, `scp`, cloud sync, etc.)
@@ -218,7 +245,7 @@ start/finish/elapsed lines.
    5. A final summary: every stage name with `OK`/`FAILED`, and the total
       elapsed time.
 
-   With `-All` (or `A` in the menu) every tool runs. With a selection, only
+   With `-All` (or `I` in the dashboard) every tool runs. With a selection, only
    the selected tools run - plus **mise and/or git first, as hard stages,
    when the selection needs them and they aren't already on PATH**
    (`-Tool lazysql` on a machine that already has mise installs only

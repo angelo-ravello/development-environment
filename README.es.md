@@ -51,7 +51,7 @@ hay herramienta de orquestación externa" más abajo.)
 
 **Las herramientas opcionales** (`azure-cli`, `kubectl`, `rscode`, `vscode` y, en Windows,
 `toolbox` / `winc` / `windows-optimize` / `edge-tabs`, ver [`windows/README.es.md`](windows/README.es.md))
-no forman parte de `-All` ni de la `A` del menú. El menú las lista bajo un
+no forman parte de `-All` ni de la `I` del dashboard. El dashboard las lista bajo un
 encabezado aparte, "Other installs" (se eligen por número), y
 `-Tool azure-cli,kubectl` las instala directamente. `-List` también las
 muestra por separado.
@@ -104,19 +104,45 @@ Después abre una **terminal nueva** (para que tome el PATH actualizado) y,
 desde la raíz del repo:
 
 ```
-pwsh ./main.ps1                  # menú interactivo: elige herramientas por número
+pwsh ./main.ps1                  # dashboard: configuración + estado, después una acción
 pwsh ./main.ps1 -All             # todo, sin interacción
+pwsh ./main.ps1 -Verify          # estado de cada herramienta; código de salida 1 si falta una
+pwsh ./main.ps1 -Tool fd -Reinstall   # mise la vuelve a descargar y después corre la etapa
 pwsh ./main.ps1 -Tool lazysql    # una herramienta (se agregan sus dependencias si faltan)
 pwsh ./main.ps1 -Tool neovim,fonts   # varias herramientas (separadas por comas)
 pwsh ./main.ps1 -List            # muestra las herramientas y sale
 pwsh ./main.ps1 -Tool azure-cli,kubectl   # herramientas opcionales: solo se instalan así
 ```
 
-El menú lista cada herramienta con un número; escribe `A` para todas,
-números separados por comas/espacios (p. ej. `3,5 7`) para herramientas
-concretas, o `Q` para salir. Una entrada inválida simplemente vuelve a
-preguntar. Sin terminal (CI, entrada por tubería) el menú se niega a
-ejecutarse y te indica usar `-All` o `-Tool`.
+El dashboard muestra primero la configuración que aplica esta ejecución
+(cada clave de `defaults.properties` con tus valores propios, marcada
+`default` u `override`) y después cada herramienta con un número, su estado
+y su versión instalada:
+
+| Estado    | Significado                                                                            |
+| --------- | -------------------------------------------------------------------------------------- |
+| `OK`      | Instalada (mise la tiene y su comando está en el PATH)                                 |
+| `MISSING` | No está en la config global de mise, no está instalada o su comando no está en el PATH |
+| `N/A`     | No hay nada que verificar (fuentes, etapas que solo escriben configuración)            |
+| `SKIP`    | Es para el otro SO                                                                     |
+
+Una línea `-> <command> resolves to ..., not mise's` debajo de una
+herramienta significa que otra copia (winget, scoop, una instalación manual)
+aparece antes en el PATH. Después elige una acción:
+
+| Entrada     | Acción                                                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| `I` (o `A`) | Instala/actualiza todas las herramientas de desarrollo (no las "Other installs")                     |
+| `3,5 7`     | Instala esas herramientas                                                                            |
+| `R`         | Reinstalar: pregunta cuáles (`I` o números); mise las vuelve a descargar y después corren sus etapas |
+| `V`         | Verificar: vuelve a mostrar los estados y sale (código 1 si alguna está `MISSING`)                   |
+| `Q`         | Salir                                                                                                |
+
+Una entrada inválida simplemente vuelve a preguntar. Sin terminal (CI,
+entrada por tubería) el dashboard se niega a ejecutarse y te indica usar
+`-All`, `-Tool` o `-Verify`. Reinstalar fuerza `mise install --force` para
+las versiones que mise ya tiene; una herramienta que mise no maneja solo
+vuelve a correr su etapa (todas las etapas son idempotentes).
 
 Como puede que git aún no exista en una máquina nueva, también puedes
 copiar esta carpeta a la máquina nueva (USB, `scp`, sincronización en la
@@ -232,7 +258,7 @@ las líneas de inicio/fin/tiempo transcurrido de cada etapa.
    5. Un resumen final: el nombre de cada etapa con `OK`/`FAILED`, y el
       tiempo total.
 
-   Con `-All` (o `A` en el menú) se ejecutan todas las herramientas. Con
+   Con `-All` (o `I` en el dashboard) se ejecutan todas las herramientas. Con
    una selección, solo se ejecutan las seleccionadas, más **mise y/o git
    primero, como etapas duras, cuando la selección los necesita y todavía no
    están en el PATH** (`-Tool lazysql` en una máquina que ya tiene mise
