@@ -427,6 +427,20 @@ Invoke-Stage -Name "environment variables" -Action {
   # gh and lazysql among others. Each tool's install.ps1 also sets its own
   # explicit switch, so running one install on its own is just as quiet.
   Set-UserEnvVar -Name "DO_NOT_TRACK" -Value "1"
+  # PowerShell 7's own telemetry and update notification (about_Telemetry,
+  # about_Update_Notifications). Read only when pwsh starts, so prereq sets
+  # them first; set here too for machines bootstrapped before that.
+  Set-UserEnvVar -Name "POWERSHELL_TELEMETRY_OPTOUT" -Value "1"
+  Set-UserEnvVar -Name "POWERSHELL_UPDATECHECK" -Value "Off"
+  # PowerShell 7 itself is installed by prereq (PWSH__VERSION, pins.psd1);
+  # this only reports a pwsh that is not the pinned one.
+  $pwshPin = "$($AppConfig['PWSH__VERSION'])".Trim()
+  $pwshNow = $PSVersionTable.PSVersion.ToString()
+  if ($pwshPin -and $pwshNow -ne $pwshPin) {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "Running under pwsh $pwshNow ($((Get-Process -Id $PID).Path)), but PWSH__VERSION=$pwshPin. Re-run the prereq script (it installs the pinned copy; a pwsh installed outside this repo must be uninstalled first)."
+  } else {
+    Write-Log -Tag "bootstrap" -Message "OK   pwsh $pwshNow"
+  }
   if ($IsWindows) {
     Set-UserEnvVar -Name "XDG_CONFIG_HOME" -Value (Join-Path $env:USERPROFILE ".config")
     Set-UserEnvVar -Name "XDG_DATA_HOME"   -Value (Join-Path $env:USERPROFILE ".local\share")

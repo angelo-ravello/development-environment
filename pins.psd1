@@ -20,6 +20,34 @@
 # unlisted version is only refused for a fresh download), Versions
 # (version -> @{ Url; Sha256 }).
 @{
+  # PowerShell 7 itself, portable, installed by prereq.ps1 (PwshWindows, the
+  # win-x64 zip) and prereq.sh (PwshLinux, the linux-x64 tarball) into
+  # <InstallDir>/pwsh7; both entries share PWSH__VERSION. LTS releases only
+  # (7.6 = .NET 10 LTS, supported until 2028-11-14). prereq.sh cannot read
+  # PowerShell data files, so it parses THESE TWO BLOCKS line by line: keep
+  # each version as `'<version>' = @{` followed by `Url = '...'` and
+  # `Sha256 = '...'` on their own lines.
+  PwshWindows = @{
+    Key      = 'PWSH__VERSION'
+    Platform = 'windows'
+    Versions = @{
+      '7.6.11' = @{
+        Url    = 'https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip'
+        Sha256 = '6be9b24d7675e053209e4c7a388f01524d95c8eb083523b45ee40523d91a463a'
+      }
+    }
+  }
+  PwshLinux = @{
+    Key      = 'PWSH__VERSION'
+    Platform = 'linux'
+    Versions = @{
+      '7.6.11' = @{
+        Url    = 'https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/powershell-7.6.11-linux-x64.tar.gz'
+        Sha256 = '8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798'
+      }
+    }
+  }
+
   # Git for Windows, portable self-extracting archive (git/install.ps1).
   # Extracted with its own -y -o<dir> switches. A PortableGit already in
   # <InstallDir>/git at another version is replaced by this one; a git

@@ -607,75 +607,169 @@ Write-Log "DownloadsDir: $downloadsDir"
 Write-Log "InstallDir:   $installDir"
 Write-Log "BackupDir:    $backupDir"
 
-# --- Step 1: is pwsh7 already available anywhere on PATH? -------------
-$existing = Get-Command pwsh -ErrorAction SilentlyContinue
+# --- Step 1: telemetry and update check off BEFORE any pwsh starts ----------
+# PowerShell reads both only at startup (about_Telemetry,
+# about_Update_Notifications), so they are persisted for the user and set in
+# this process before the version probe below launches pwsh.
+foreach ($pair in @(@("POWERSHELL_TELEMETRY_OPTOUT", "1"), @("POWERSHELL_UPDATECHECK", "Off"))) {
+  $name = $pair[0]; $value = $pair[1]
+  if ([Environment]::GetEnvironmentVariable($name, "User") -ne $value) {
+    [Environment]::SetEnvironmentVariable($name, $value, "User")
+    Write-Log "Set user env var $name=$value"
+  }
+  [Environment]::SetEnvironmentVariable($name, $value, "Process")
+}
+
+# --- Step 2: which PowerShell 7 version (PWSH__VERSION, pins.psd1) ----------
+$pinsPath = Join-Path $RepoRoot "pins.psd1"
+$pwshPinEntry = (Import-PowerShellDataFile -LiteralPath $pinsPath)["PwshWindows"]
+if (-not $pwshPinEntry) { throw "pins.psd1 has no PwshWindows entry" }
+$pwshVersion = ([string]$rawConfig["PWSH__VERSION"]).Trim()
+if (-not $pwshVersion) {
+  $pwshVersion = @($pwshPinEntry.Versions.Keys | Sort-Object { [version]$_ })[-1]
+  Write-Log "PWSH__VERSION is empty - using the newest version listed in pins.psd1: $pwshVersion"
+}
+$pwshPin = $pwshPinEntry.Versions[$pwshVersion]
+if (-not $pwshPin) {
+  throw "PWSH__VERSION=$pwshVersion has no verified download in pins.psd1 (listed: $(@($pwshPinEntry.Versions.Keys) -join ', ')). Add its Url and Sha256 there, or set PWSH__VERSION to a listed version."
+}
+$pwshSha = ([string]$pwshPin.Sha256).ToLowerInvariant()
+Write-Log "PowerShell 7 pin: $pwshVersion (pins.psd1 PwshWindows)"
+
+# The version a pwsh.exe reports, with a timeout so a broken copy cannot
+# hang the prereq. $null when it does not run.
+function Get-PwshExeVersion {
+  param([string]$Exe)
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Exe
+  $psi.Arguments = '-NoProfile -NonInteractive -Command "$PSVersionTable.PSVersion.ToString()"'
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.CreateNoWindow = $true
+  try { $proc = [System.Diagnostics.Process]::Start($psi) } catch { return $null }
+  $out = $proc.StandardOutput.ReadToEndAsync()
+  if (-not $proc.WaitForExit(60000)) {
+    try { $proc.Kill() } catch { }
+    Write-Log -Level WARN "$Exe did not report its version within 60s - killed"
+    return $null
+  }
+  $text = ([string]$out.Result).Trim()
+  if ($proc.ExitCode -ne 0 -or -not $text) { return $null }
+  return $text
+}
+
+# Downloads the pinned zip into DownloadsDir (<file>.partial, renamed only
+# after the SHA-256 matches; a cached file with the right hash is reused),
+# extracts it to <InstallDir>/pwsh7.new and swaps it in: the old pwsh7 is
+# renamed to pwsh7.old-<time> (deleted now if possible, else on a later run).
+function Install-PinnedPwsh {
+  param([string]$Url, [string]$Sha256, [string]$DownloadsDir, [string]$InstallDir)
+  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
+  $zip = Join-Path $DownloadsDir (Split-Path -Leaf ([Uri]$Url).AbsolutePath)
+  $cached = (Test-Path -LiteralPath $zip) -and ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -eq $Sha256)
+  if ($cached) {
+    Write-Log "Using the cached, verified download $zip"
+  } else {
+    $partial = "$zip.partial"
+    Write-Log "Downloading $Url (timeout 600s)"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $oldProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue"
+    try {
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -Uri $Url -OutFile $partial
+    } catch {
+      Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+      throw "Timed out or failed downloading $Url after 600s (offline? behind a proxy/firewall?): $($_.Exception.Message)"
+    } finally {
+      $ProgressPreference = $oldProgress
+    }
+    $actual = (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $Sha256) {
+      Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+      throw "SHA-256 mismatch for $Url (expected $Sha256, got $actual) - the download was deleted, nothing was installed"
+    }
+    Move-Item -LiteralPath $partial -Destination $zip -Force
+    Write-Log "SHA-256 OK: $zip"
+  }
+
+  $staging = Join-Path $InstallDir "pwsh7.new"
+  $dest = Join-Path $InstallDir "pwsh7"
+  if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+  Write-Log "Extracting to $staging"
+  Expand-Archive -LiteralPath $zip -DestinationPath $staging -Force
+  if (-not (Test-Path -LiteralPath (Join-Path $staging "pwsh.exe"))) {
+    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    throw "pwsh.exe not found in $zip after extracting - archive layout may have changed"
+  }
+  if (Test-Path -LiteralPath $dest) {
+    $old = Join-Path $InstallDir ("pwsh7.old-" + (Get-Date -Format "yyyyMMddHHmmss"))
+    try {
+      Rename-Item -LiteralPath $dest -NewName (Split-Path -Leaf $old) -ErrorAction Stop
+    } catch {
+      Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+      Write-Log -Level WARN "Could not move the old $dest aside (a pwsh or a terminal with its folder open is using it?): $($_.Exception.Message). Kept it; close every pwsh window and re-run prereq.ps1."
+      return $false
+    }
+    Write-Log "Moved the old PowerShell 7 to $old"
+  }
+  Rename-Item -LiteralPath $staging -NewName "pwsh7"
+  Write-Log "PowerShell 7 installed in $dest"
+  return $true
+}
+
+# --- Step 3: install or reuse PowerShell 7 ----------------------------------
+# Leftovers of an earlier replacement, deleted once nothing runs from them.
+Get-ChildItem -LiteralPath $installDir -Directory -Filter "pwsh7.old-*" -ErrorAction SilentlyContinue | ForEach-Object {
+  try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop; Write-Log "Removed the old copy $($_.FullName)" }
+  catch { Write-Log -Level WARN "Could not remove $($_.FullName) yet (still in use): it is retried on the next run" }
+}
+
 $destDir = Join-Path $installDir "pwsh7"
 $pwshExe = Join-Path $destDir "pwsh.exe"
-
-if ($existing) {
-  Write-Log "pwsh already on PATH at $($existing.Source) - skipping download"
-  $pwshExe = $existing.Source
-} elseif (Test-Path $pwshExe) {
-  Write-Log "pwsh7 already installed at $pwshExe - skipping download"
-} else {
-  Write-Log "pwsh7 not found - downloading PowerShell 7 (portable, no admin)"
-
-  # --- Step 2: resolve the latest release asset URL -------------------
-  $repo = "PowerShell/PowerShell"
-  $pattern = '^PowerShell-[\d.]+-win-x64\.zip$'
-  Write-Log "Querying GitHub API for latest release of $repo"
-  try {
-    $release = Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "dotfiles-bootstrap" }
-  } catch {
-    throw "Timed out or failed reaching GitHub API for $repo after 30s (offline? behind a proxy/firewall?): $($_.Exception.Message)"
-  }
-  $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
-  if (-not $asset) {
-    throw "No release asset matching '$pattern' found in latest release of $repo"
-  }
-  $url = $asset.browser_download_url
-  Write-Log "Resolved download URL: $url"
-
-  # --- Step 3: download the zip into DownloadsDir (guarded with a timeout,
-  # kept afterwards - not deleted - so a re-run skips re-downloading it) ---
-  $zipFileName = Split-Path -Leaf ([Uri]$url).AbsolutePath
-  $zipPath = Join-Path $downloadsDir $zipFileName
-  if (Test-Path $zipPath) {
-    Write-Log "Already downloaded at $zipPath - skipping download"
+$existing = Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+$useOwn = $true
+if ($existing -and ($existing.Source -ne $pwshExe)) {
+  # Installed some other way (Microsoft Store, MSI, winget...): used as it
+  # is, never replaced - the same rule as a git that is not PortableGit.
+  $found = Get-PwshExeVersion -Exe $existing.Source
+  if ($found -eq $pwshVersion) {
+    Write-Log "OK   pwsh $found at $($existing.Source) (installed outside this repo, at the pinned version)"
   } else {
-    Write-Log "Downloading to $zipPath (timeout 300s)"
-    try {
-      Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri $url -OutFile $zipPath
-    } catch {
-      throw "Timed out or failed downloading $url after 300s (offline? behind a proxy/firewall?): $($_.Exception.Message)"
-    }
+    Write-Log -Level WARN "pwsh $found at $($existing.Source) was installed outside this repo and is not the pinned PWSH__VERSION=$pwshVersion. It is used as it is; uninstall it and re-run prereq.ps1 to get the pinned portable copy."
   }
-  Write-Log "$((Get-Item $zipPath).Length) bytes - extracting to $destDir"
-
-  # --- Step 4: extract ---------------------------------------------------
-  New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-  Expand-Archive -Path $zipPath -DestinationPath $destDir -Force
-
-  if (-not (Test-Path $pwshExe)) {
-    throw "pwsh.exe not found at $pwshExe after extracting - archive layout may have changed"
+  $pwshExe = $existing.Source
+  $useOwn = $false
+} elseif (Test-Path -LiteralPath $pwshExe) {
+  $found = Get-PwshExeVersion -Exe $pwshExe
+  if ($found -eq $pwshVersion) {
+    Write-Log "OK   pwsh $found at $pwshExe"
+  } else {
+    Write-Log "pwsh at $pwshExe is $found, the pin is $pwshVersion - replacing it"
+    $null = Install-PinnedPwsh -Url $pwshPin.Url -Sha256 $pwshSha -DownloadsDir $downloadsDir -InstallDir $installDir
   }
-  Write-Log "pwsh7 extracted successfully to $pwshExe"
+} else {
+  Write-Log "PowerShell 7 not found - installing $pwshVersion (portable, no admin)"
+  if (-not (Install-PinnedPwsh -Url $pwshPin.Url -Sha256 $pwshSha -DownloadsDir $downloadsDir -InstallDir $installDir)) {
+    throw "PowerShell 7 could not be installed in $destDir"
+  }
 }
 
-# --- Step 5: put pwsh7 on PATH (user scope, persisted + current session) ---
-Write-Log "Adding $destDir to user PATH"
-$current = [Environment]::GetEnvironmentVariable("Path", "User")
-$parts = @()
-if ($current) { $parts = $current -split ";" }
-if (-not ($parts -contains $destDir)) {
-  $new = if ($current) { "$current;$destDir" } else { $destDir }
-  [Environment]::SetEnvironmentVariable("Path", $new, "User")
-}
-if (($env:Path -split ";") -notcontains $destDir) {
-  $env:Path = "$env:Path;$destDir"
+# --- Step 4: put pwsh7 on PATH (user scope, persisted + current session) ---
+if ($useOwn) {
+  $current = [Environment]::GetEnvironmentVariable("Path", "User")
+  $parts = @()
+  if ($current) { $parts = $current -split ";" }
+  if (-not ($parts -contains $destDir)) {
+    Write-Log "Adding $destDir to user PATH"
+    $new = if ($current) { "$current;$destDir" } else { $destDir }
+    [Environment]::SetEnvironmentVariable("Path", $new, "User")
+  }
+  if (($env:Path -split ";") -notcontains $destDir) {
+    $env:Path = "$env:Path;$destDir"
+  }
 }
 
-# --- Step 6: allow local (unsigned) scripts to run for CurrentUser ---------
+# --- Step 5: allow local (unsigned) scripts to run for CurrentUser ---------
 # No admin needed - CurrentUser scope only. RemoteSigned still blocks
 # unsigned scripts *downloaded* from the internet (their Zone.Identifier
 # marks them), but allows the ones in this repo to run without needing
@@ -688,10 +782,11 @@ if ($currentPolicy -ne "RemoteSigned" -and $currentPolicy -ne "Unrestricted" -an
 }
 
 Write-Log "pwsh7 executable: $pwshExe"
-$pwshVersion = & $pwshExe -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
-Write-Log "pwsh7 version: $pwshVersion"
+$pwshReported = Get-PwshExeVersion -Exe $pwshExe
+if (-not $pwshReported) { throw "$pwshExe does not run (no version reported)" }
+Write-Log "pwsh7 version: $pwshReported (pin: $pwshVersion)"
 
-# --- Step 7: next step (no hand-off: PATH changes only reach NEW terminals) -
+# --- Step 6: next step (no hand-off: PATH changes only reach NEW terminals) -
 Write-Log "Done. Open a NEW terminal, cd to $RepoRoot and run:"
 Write-Log "  pwsh ./main.ps1         (interactive menu: pick the tools to install)"
 Write-Log "  pwsh ./main.ps1 -All    (install everything, non-interactive)"

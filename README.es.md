@@ -281,7 +281,12 @@ las líneas de inicio/fin/tiempo transcurrido de cada etapa.
 1. **`prereq.ps1`** (Windows, con el PowerShell 5.1 que trae Windows: no se
    garantiza que exista nada más todavía) o **`prereq.sh`** (Linux, con bash
    normal). Su único trabajo: instalar PowerShell 7 (`pwsh`) de forma
-   portable, sin admin/sudo, si aún no está en el PATH, desbloquear los
+   portable, sin admin/sudo, en la versión LTS fijada en `PWSH__VERSION`
+   (pins.psd1 `PwshWindows`/`PwshLinux`, con SHA-256 verificado) en
+   `<INSTALL_DIR>/pwsh7`. Una copia ahí en otra versión se reemplaza; un pwsh
+   instalado de otra forma (Microsoft Store, MSI, apt) se usa tal cual, con un
+   WARN. También apaga la telemetría y el aviso de actualización de
+   PowerShell antes de que pwsh arranque por primera vez, desbloquear los
    `.ps1` del repo (Windows) y pedir / confirmar `application.properties`
    (ver arriba). No instala ninguna herramienta y no pasa el control a nada:
    tú abres una terminal nueva y ejecutas `main.ps1`. Es la *única* pieza de
@@ -687,6 +692,7 @@ código/la documentación de cada herramienta.
 | npm (node)                    | Búsqueda diaria de releases de npm con aviso de actualización                                                                                                | `NPM_CONFIG_UPDATE_NOTIFIER=false`                                                                                                                                                                                    |
 | lazysql                       | Conteos de uso (inicio, conexión, heartbeat); búsqueda de releases                                                                                           | `LAZYSQL_NO_TELEMETRY=1`, `LAZYSQL_NO_UPDATE_CHECK=1`                                                                                                                                                                 |
 | tree-sitter                   | Nada (sin telemetría, sin búsqueda de actualizaciones; solo un servidor HTTP para el playground, ningún cliente saliente, en v0.27.2)                        | -                                                                                                                                                                                                                     |
+| PowerShell 7                  | Telemetría de inicio y de sesión (Application Insights), aviso de actualización al iniciar                                                                   | `POWERSHELL_TELEMETRY_OPTOUT=1`, `POWERSHELL_UPDATECHECK=Off` (las define prereq antes de que pwsh arranque por primera vez, y la etapa de entorno de `main.ps1`)                                                     |
 | mise                          | Búsqueda de releases solo en `mise --version` / `mise doctor`                                                                                                | `MISE_DISABLE_UPDATE_WARNING=1` (mise 2026.11+; las versiones anteriores la ignoran)                                                                                                                                  |
 | lazygit                       | Búsqueda de releases cada 14 días                                                                                                                            | `update.method: never` en `lazygit/config.yml`                                                                                                                                                                        |
 | RSCode                        | Consulta del feed de releases 30 s después de iniciar y luego cada hora                                                                                      | `"update.mode": "none"` en `~/.rscode/User/settings.json`                                                                                                                                                             |

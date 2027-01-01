@@ -588,66 +588,147 @@ log "BackupDir:    $BACKUP_DIR"
 DEST_DIR="$INSTALL_DIR/pwsh7"
 PWSH_BIN="$DEST_DIR/pwsh"
 
-# --- Step 1: is pwsh7 already available anywhere on PATH? -----------------
-if command -v pwsh >/dev/null 2>&1; then
-  PWSH_BIN="$(command -v pwsh)"
-  log "pwsh already on PATH at $PWSH_BIN - skipping download"
-elif [ -x "$PWSH_BIN" ]; then
-  log "pwsh7 already installed at $PWSH_BIN - skipping download"
-else
-  log "pwsh7 not found - downloading PowerShell 7 (portable tarball, no sudo)"
-
-  # --- Step 2: resolve the latest release asset URL -----------------------
-  REPO="PowerShell/PowerShell"
-  PATTERN='powershell-[0-9.]+-linux-x64\.tar\.gz$'
-  log "Querying GitHub API for latest release of $REPO"
-  URL="$(curl -fsSL --max-time 30 -H "User-Agent: dotfiles-bootstrap" \
-      "https://api.github.com/repos/$REPO/releases/latest" \
-    | grep -o '"browser_download_url": *"[^"]*"' \
-    | sed -E 's/.*"(https[^"]+)"/\1/' \
-    | grep -E "$PATTERN" \
-    | head -n1)"
-
-  if [ -z "$URL" ]; then
-    log "ERROR" "Could not find a linux-x64 tar.gz asset in the latest release of $REPO (offline? GitHub API rate-limited?)"
-    exit 1
-  fi
-  log "Resolved download URL: $URL"
-
-  # --- Step 3: download the tarball into DOWNLOADS_DIR (guarded with a
-  # timeout, kept afterwards - not deleted - so a re-run skips the download) -
-  TAR_FILE_NAME="$(basename "$URL")"
-  TAR_PATH="$DOWNLOADS_DIR/$TAR_FILE_NAME"
-  if [ -f "$TAR_PATH" ]; then
-    log "Already downloaded at $TAR_PATH - skipping download"
-  else
-    log "Downloading to $TAR_PATH (timeout 300s)"
-    curl -fsSL --max-time 300 "$URL" -o "$TAR_PATH"
-  fi
-  log "$(du -h "$TAR_PATH" | cut -f1) - extracting to $DEST_DIR"
-
-  # --- Step 4: extract ------------------------------------------------------
-  mkdir -p "$DEST_DIR"
-  tar -xzf "$TAR_PATH" -C "$DEST_DIR"
-  chmod +x "$PWSH_BIN"
-
-  if [ ! -x "$PWSH_BIN" ]; then
-    log "ERROR" "pwsh binary not found at $PWSH_BIN after extracting - archive layout may have changed"
-    exit 1
-  fi
-  log "pwsh7 extracted successfully to $PWSH_BIN"
-fi
-
-# --- Step 5: put pwsh7 on PATH (current session + persisted) --------------
-log "Adding $DEST_DIR to PATH"
-case ":$PATH:" in
-  *":$DEST_DIR:"*) ;;
-  *) export PATH="$PATH:$DEST_DIR" ;;
-esac
+# --- Step 1: telemetry and update check off BEFORE any pwsh starts --------
+# PowerShell reads both only at startup (about_Telemetry,
+# about_Update_Notifications): exported here for the version probe below and
+# persisted in ~/.profile and ~/.bashrc for every later shell.
+export POWERSHELL_TELEMETRY_OPTOUT=1
+export POWERSHELL_UPDATECHECK=Off
 for rc in "$HOME/.profile" "$HOME/.bashrc"; do
   [ -f "$rc" ] || touch "$rc"
-  grep -qF "PATH=\"\$PATH:$DEST_DIR\"" "$rc" 2>/dev/null || printf '\nexport PATH="$PATH:%s"\n' "$DEST_DIR" >> "$rc"
+  for line in 'export POWERSHELL_TELEMETRY_OPTOUT=1' 'export POWERSHELL_UPDATECHECK=Off'; do
+    grep -qxF "$line" "$rc" 2>/dev/null || { printf '\n%s\n' "$line" >> "$rc"; log "Added '$line' to $rc"; }
+  done
 done
+
+# --- Step 2: which PowerShell 7 version (PWSH__VERSION, pins.psd1) --------
+# pins.psd1 is a PowerShell data file; its PwshLinux block is kept in a fixed
+# line format (see the comment above it) so it can be read here:
+# "<version> <url> <sha256>" per listed version.
+pwsh_pins() {
+  awk '
+    /^[[:space:]]*PwshLinux[[:space:]]*=[[:space:]]*@\{/ { inside = 1; next }
+    inside && /^  [A-Za-z]/ { inside = 0 }
+    inside && match($0, /^[[:space:]]*'\''[^'\'']+'\''[[:space:]]*=[[:space:]]*@\{/) {
+      v = $0; sub(/^[[:space:]]*'\''/, "", v); sub(/'\''.*/, "", v); url = ""; sha = ""
+    }
+    inside && /^[[:space:]]*Url[[:space:]]*=/ { url = $0; sub(/^[^'\'']*'\''/, "", url); sub(/'\''.*/, "", url) }
+    inside && /^[[:space:]]*Sha256[[:space:]]*=/ {
+      sha = $0; sub(/^[^'\'']*'\''/, "", sha); sub(/'\''.*/, "", sha)
+      if (v != "" && url != "") print v, url, tolower(sha)
+    }
+  ' "$REPO_ROOT/pins.psd1"
+}
+PINS="$(pwsh_pins)"
+if [ -z "$PINS" ]; then
+  log "ERROR" "pins.psd1 has no readable PwshLinux entry (expected '<version>' = @{ / Url = '...' / Sha256 = '...' lines)"
+  exit 1
+fi
+PWSH_PIN="$(get_config_value PWSH__VERSION | tr -d ' \t\r')"
+if [ -z "$PWSH_PIN" ]; then
+  PWSH_PIN="$(printf '%s\n' "$PINS" | awk '{print $1}' | sort -V | tail -n1)"
+  log "PWSH__VERSION is empty - using the newest version listed in pins.psd1: $PWSH_PIN"
+fi
+PIN_LINE="$(printf '%s\n' "$PINS" | awk -v v="$PWSH_PIN" '$1 == v')"
+if [ -z "$PIN_LINE" ]; then
+  log "ERROR" "PWSH__VERSION=$PWSH_PIN has no verified download in pins.psd1 (listed: $(printf '%s\n' "$PINS" | awk '{print $1}' | paste -sd, -)). Add its Url and Sha256 there, or set PWSH__VERSION to a listed version."
+  exit 1
+fi
+PIN_URL="$(printf '%s\n' "$PIN_LINE" | awk '{print $2}')"
+PIN_SHA="$(printf '%s\n' "$PIN_LINE" | awk '{print $3}')"
+log "PowerShell 7 pin: $PWSH_PIN (pins.psd1 PwshLinux)"
+
+# The version a pwsh binary reports (empty when it does not run), bounded by
+# a timeout so a broken copy cannot hang the prereq.
+pwsh_version_of() {
+  timeout 60 "$1" -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()' 2>/dev/null | tr -d '\r' | head -n1
+}
+
+# Downloads the pinned tarball (<file>.partial, renamed only after the
+# SHA-256 matches; a cached file with the right hash is reused), extracts it
+# to <INSTALL_DIR>/pwsh7.new and swaps it in (the old one is moved to
+# pwsh7.old-<time> and deleted).
+install_pinned_pwsh() {
+  local tar="$DOWNLOADS_DIR/$(basename "$PIN_URL")"
+  mkdir -p "$DOWNLOADS_DIR"
+  if [ -f "$tar" ] && [ "$(sha256sum "$tar" | awk '{print $1}')" = "$PIN_SHA" ]; then
+    log "Using the cached, verified download $tar"
+  else
+    log "Downloading $PIN_URL (timeout 600s)"
+    if ! curl -fsSL --max-time 600 "$PIN_URL" -o "$tar.partial"; then
+      rm -f "$tar.partial"
+      log "ERROR" "Timed out or failed downloading $PIN_URL (offline? behind a proxy/firewall?)"
+      exit 1
+    fi
+    local actual
+    actual="$(sha256sum "$tar.partial" | awk '{print $1}')"
+    if [ "$actual" != "$PIN_SHA" ]; then
+      rm -f "$tar.partial"
+      log "ERROR" "SHA-256 mismatch for $PIN_URL (expected $PIN_SHA, got $actual) - the download was deleted, nothing was installed"
+      exit 1
+    fi
+    mv -f "$tar.partial" "$tar"
+    log "SHA-256 OK: $tar"
+  fi
+  local staging="$INSTALL_DIR/pwsh7.new"
+  rm -rf "$staging"
+  mkdir -p "$staging"
+  log "Extracting to $staging"
+  tar -xzf "$tar" -C "$staging"
+  chmod +x "$staging/pwsh"
+  if [ ! -x "$staging/pwsh" ]; then
+    rm -rf "$staging"
+    log "ERROR" "pwsh not found in $tar after extracting - archive layout may have changed"
+    exit 1
+  fi
+  if [ -d "$DEST_DIR" ]; then
+    local old="$INSTALL_DIR/pwsh7.old-$(date +%Y%m%d%H%M%S)"
+    mv "$DEST_DIR" "$old"
+    log "Moved the old PowerShell 7 to $old"
+    rm -rf "$old"
+  fi
+  mv "$staging" "$DEST_DIR"
+  log "PowerShell 7 installed in $DEST_DIR"
+}
+
+# --- Step 3: install or reuse PowerShell 7 --------------------------------
+USE_OWN=1
+EXISTING="$(command -v pwsh 2>/dev/null || true)"
+if [ -n "$EXISTING" ] && [ "$(readlink -f "$EXISTING")" != "$(readlink -f "$PWSH_BIN" 2>/dev/null || echo "$PWSH_BIN")" ]; then
+  # Installed some other way (apt, snap, packages.microsoft.com...): used as
+  # it is, never replaced.
+  FOUND="$(pwsh_version_of "$EXISTING")"
+  if [ "$FOUND" = "$PWSH_PIN" ]; then
+    log "OK   pwsh $FOUND at $EXISTING (installed outside this repo, at the pinned version)"
+  else
+    log "WARN" "pwsh ${FOUND:-?} at $EXISTING was installed outside this repo and is not the pinned PWSH__VERSION=$PWSH_PIN. It is used as it is; uninstall it and re-run prereq.sh to get the pinned portable copy."
+  fi
+  PWSH_BIN="$EXISTING"
+  USE_OWN=0
+elif [ -x "$PWSH_BIN" ]; then
+  FOUND="$(pwsh_version_of "$PWSH_BIN")"
+  if [ "$FOUND" = "$PWSH_PIN" ]; then
+    log "OK   pwsh $FOUND at $PWSH_BIN"
+  else
+    log "pwsh at $PWSH_BIN is ${FOUND:-unknown}, the pin is $PWSH_PIN - replacing it"
+    install_pinned_pwsh
+  fi
+else
+  log "PowerShell 7 not found - installing $PWSH_PIN (portable tarball, no sudo)"
+  install_pinned_pwsh
+fi
+
+# --- Step 4: put pwsh7 on PATH (current session + persisted) --------------
+if [ "$USE_OWN" = 1 ]; then
+  case ":$PATH:" in
+    *":$DEST_DIR:"*) ;;
+    *) export PATH="$PATH:$DEST_DIR" ;;
+  esac
+  for rc in "$HOME/.profile" "$HOME/.bashrc"; do
+    [ -f "$rc" ] || touch "$rc"
+    grep -qF "PATH=\"\$PATH:$DEST_DIR\"" "$rc" 2>/dev/null || { printf '\nexport PATH="$PATH:%s"\n' "$DEST_DIR" >> "$rc"; log "Added $DEST_DIR to PATH in $rc"; }
+  done
+fi
 
 log "pwsh7 executable: $PWSH_BIN"
 if ! PWSH_VERSION="$("$PWSH_BIN" -NoProfile -Command '$PSVersionTable.PSVersion.ToString()' 2>&1)"; then
@@ -660,9 +741,9 @@ matching your distro), then re-run this script.
 EOF
   exit 1
 fi
-log "pwsh7 version: $PWSH_VERSION"
+log "pwsh7 version: $PWSH_VERSION (pin: $PWSH_PIN)"
 
-# --- Step 6: next step (no hand-off: PATH changes only reach NEW terminals) -
+# --- Step 5: next step (no hand-off: PATH changes only reach NEW terminals) -
 log "Done. Open a NEW terminal, cd to $REPO_ROOT and run:"
 log "  pwsh ./main.ps1         (interactive menu: pick the tools to install)"
 log "  pwsh ./main.ps1 -All    (install everything, non-interactive)"
