@@ -602,6 +602,62 @@ function Get-LocalMavenInfo {
 
 # Installed versions of a mise tool as reported by mise: objects with
 # .version (e.g. "temurin-17.0.21+9", "local-21") and .install_path.
+# RUST__VERSION / NODE__VERSION (application.properties, OPTIONAL): version
+# pins. Returns the trimmed value, "" when absent/empty (= latest Rust /
+# current Node LTS), and throws on a malformed one. Same rules as prereq.
+function Get-ToolVersionError {
+  param([Parameter(Mandatory)][string]$Key, [AllowEmptyString()][string]$Value)
+  $v = ([string]$Value).Trim()
+  if (-not $v) { return $null }
+  if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
+  if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  return $null
+}
+function Get-ToolVersionPin {
+  param([Parameter(Mandatory)][ValidateSet("RUST__VERSION", "NODE__VERSION")][string]$Key)
+  $value = ([string](Get-AppConfig)[$Key]).Trim()
+  $err = Get-ToolVersionError -Key $Key -Value $value
+  if ($err) { throw "${Key} in application.properties: $err" }
+  return $value
+}
+
+# True when the MSVC C++ build tools (link.exe from Visual Studio / Build
+# Tools) are installed, found through vswhere. Without them a Rust
+# *-pc-windows-msvc toolchain cannot link ("link.exe" on PATH is then often
+# coreutils' or Git's `link`, which fails with "extra operand").
+function Test-MsvcBuildTools {
+  if (-not $IsWindows) { return $false }
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio" "Installer" "vswhere.exe"
+  if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { return $false }
+  $found = & $vswhere -products "*" -latest -requires "Microsoft.VisualStudio.Component.VC.Tools.x86.x64" -property installationPath 2>$null
+  return [bool]("$found".Trim())
+}
+
+# The mise/rustup toolchain name for a Rust version: on Windows without the
+# MSVC build tools the GNU toolchain (ships its own MinGW linker), otherwise
+# the plain version (rustup's default host).
+function Get-RustToolchainName {
+  param([Parameter(Mandatory)][string]$Version, [bool]$IsWindowsHost = $IsWindows, [bool]$HasMsvc = $false)
+  if ($IsWindowsHost -and -not $HasMsvc) { return "$Version-x86_64-pc-windows-gnu" }
+  return $Version
+}
+
+# What the rust stage removes, given the wanted toolchain name:
+#   Mise    - every mise rust install whose version is not the wanted name
+#             (`mise uninstall` also uninstalls the rustup toolchain);
+#   Rustup  - every numbered rustup toolchain (x.y.z-<triple>) left after that
+#             which is not the wanted one. Channel toolchains (stable, beta,
+#             nightly, nightly-<date>) are never planned: a project's
+#             rust-toolchain.toml may need them.
+# A plain wanted name (no triple, e.g. "1.101.0") matches "1.101.0-<triple>".
+function Get-RustCleanupPlan {
+  param([string[]]$MiseVersions = @(), [string[]]$RustupToolchains = @(), [Parameter(Mandatory)][string]$Wanted)
+  $isWanted = { param($n) $n -eq $Wanted -or ($Wanted -notmatch '-' -and $n -like "$Wanted-*") }
+  $mise = @($MiseVersions | Where-Object { $_ -and -not (& $isWanted $_) })
+  $rustup = @($RustupToolchains | Where-Object { $_ -match '^[0-9]+\.[0-9]+(\.[0-9]+)?-' -and -not (& $isWanted $_) })
+  return [pscustomobject]@{ Mise = $mise; Rustup = $rustup }
+}
+
 function Get-MiseInstalled {
   param([Parameter(Mandatory)][string]$Tool)
   $json = & mise ls $Tool --installed --json
@@ -810,6 +866,11 @@ function Test-AppConfigComplete {
   }
   # CORPORATE__RESTRICTED is optional: absent or empty means false. When set
   # it must be true or false.
+  # RUST__VERSION / NODE__VERSION are optional version pins.
+  foreach ($key in @("RUST__VERSION", "NODE__VERSION")) {
+    $err = Get-ToolVersionError -Key $key -Value ([string]$config[$key])
+    if ($err) { $bad += "$key ($err)" }
+  }
   $corporate = [string]$config["CORPORATE__RESTRICTED"]
   if ($corporate.Trim() -and $corporate.Trim() -notmatch '^(?i:true|false)$') { $bad += "CORPORATE__RESTRICTED (must be true or false, or empty)" }
   if ($bad.Count -gt 0) {

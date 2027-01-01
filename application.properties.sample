@@ -5,10 +5,11 @@
 # sample is a REFERENCE that documents both OS blocks; prereq.ps1 / prereq.sh
 # ask you for the values and write application.properties with ONLY your OS
 # block (WINDOWS__* on Windows, LINUX__* on Linux) plus the GIT__*, JAVA__*,
-# MAVEN__*, FOLDER__* and CORPORATE__* blocks - prereq keeps only your OS block.
+# MAVEN__*, RUST__*, NODE__*, FOLDER__* and CORPORATE__* blocks - prereq keeps only your OS block.
 # Every value is required (main.ps1 refuses to run with an empty one) EXCEPT the
-# four optional keys JAVA__LOCAL_PATHS, MAVEN__LOCAL_PATH, FOLDER__SHORTCUTS and
-# CORPORATE__RESTRICTED, which may be absent or empty.
+# six optional keys JAVA__LOCAL_PATHS, MAVEN__LOCAL_PATH, RUST__VERSION,
+# NODE__VERSION, FOLDER__SHORTCUTS and CORPORATE__RESTRICTED, which may be
+# absent or empty.
 # Edit application.properties afterwards (or
 # re-run prereq to be asked again); never edit this sample for one machine.
 #
@@ -19,6 +20,8 @@
 #   GIT__*      git identity + TLS verification switch, used on both OSes
 #   JAVA__*     JDK versions to install + default (+ optional local JDKs), both OSes
 #   MAVEN__*    optional local Maven, used on both OSes
+#   RUST__*     optional Rust version pin, both OSes
+#   NODE__*     optional Node.js major version pin, both OSes
 #   FOLDER__*   optional folder shortcuts (yazi g 1 .. g 9, nav t), both OSes
 #   CORPORATE__* optional corporate-machine switch, both OSes
 # Plain text on purpose, not YAML/PSD1: this exact file is read by THREE
@@ -80,6 +83,18 @@
 # folder with bin/mvn, bin/mvn.cmd on Windows). Empty: maven/install.ps1
 # installs the latest Maven with mise and keeps only the newest.
 #
+# RUST__VERSION (OPTIONAL, may be empty): the exact Rust version rust/install.ps1
+# pins (x.y.z, e.g. 1.101.0). Empty = the newest stable at install time, pinned
+# as that exact version. Every other Rust toolchain is uninstalled (channel
+# toolchains such as stable/nightly are kept). On Windows without the MSVC
+# build tools the GNU toolchain (<version>-x86_64-pc-windows-gnu) is used.
+# To upgrade, change it and re-run `pwsh ./main.ps1 -Tool rust`.
+#
+# NODE__VERSION (OPTIONAL, may be empty): the Node.js MAJOR version
+# node/install.ps1 pins (e.g. 26). Each run installs that line's newest patch
+# and uninstalls every other Node version. Empty = the current LTS line.
+# Re-run `pwsh ./main.ps1 -Tool node` to pick up new patches.
+#
 # FOLDER__SHORTCUTS (OPTIONAL, may be empty): up to 9 folders that yazi/install.ps1
 # turns into "g 1" .. "g 9" jumps (`cd <folder>`, shown as "Go to <folder name>").
 # ";"-separated on both OSes (spaces around items are trimmed, empty items
@@ -98,7 +113,7 @@
 # installs nothing and removes WezTerm from your user folders instead (install
 # folders, PATH entries, cached downloads, Start Menu shortcut, data folder;
 # the config is moved to BACKUP_DIR). Use Windows Terminal instead.
-# These four are the ONLY keys allowed to be empty.
+# These six are the ONLY keys allowed to be empty.
 #
 # Absolute-path examples (uncomment and adapt in application.properties,
 # not here):
@@ -130,6 +145,10 @@ JAVA__LOCAL_PATHS=
 # Optional, may be empty (Maven is then downloaded). Example:
 #MAVEN__LOCAL_PATH=C:\developmentApps\apache-maven-3.9.9
 MAVEN__LOCAL_PATH=
+
+# Optional version pins, may be empty (Rust = newest stable, Node = current LTS).
+RUST__VERSION=1.101.0
+NODE__VERSION=26
 
 # Optional, may be empty (no shortcuts). Example:
 #FOLDER__SHORTCUTS=~/projects;D:\work\my notes

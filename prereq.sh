@@ -65,6 +65,8 @@ log "Dotfiles repo: $REPO_ROOT"
 # A fourth optional key, CORPORATE__RESTRICTED, is true or false (empty = false):
 # true marks a corporate machine (antivirus/EDR, restricted permissions) where
 # WezTerm is not installed and is removed by its stage instead.
+# Two more optional keys pin tool versions: RUST__VERSION (an exact x.y.z) and
+# NODE__VERSION (a major, e.g. 26); empty = latest Rust / current Node LTS.
 # Each path is an absolute Linux path (e.g. "/opt/tools/download") or a
 # relative fragment joined with $HOME - see application.properties.sample.
 #
@@ -90,8 +92,19 @@ REQUIRED_KEYS="$PATH_KEYS GIT__NAME GIT__EMAIL GIT__SSL_VERIFY JAVA__VERSIONS JA
 # local Maven home (empty = download them with mise instead) and FOLDER__SHORTCUTS
 # (";"-separated folders for yazi's "g 1".."g 9"; empty = no shortcuts).
 # CORPORATE__RESTRICTED is optional too: true/false, empty = false.
-OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH FOLDER__SHORTCUTS CORPORATE__RESTRICTED"
+# RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS).
+OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION NODE__VERSION FOLDER__SHORTCUTS CORPORATE__RESTRICTED"
 ALL_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
+
+tool_version_error() {
+  # $1 = key, $2 = value. Prints an error for a non-empty, malformed version
+  # pin (RUST__VERSION = exact x.y.z, NODE__VERSION = a major); nothing when fine.
+  [ -z "$2" ] && return 0
+  case "$1" in
+    RUST__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Rust version like 1.101.0, or empty" "$2" ;;
+    NODE__VERSION) printf '%s' "$2" | grep -qE '^[1-9][0-9]{0,2}$' || printf "'%s' must be a Node major version like 26, or empty" "$2" ;;
+  esac
+}
 
 local_paths_error() {
   # $1 = key, $2 = value. Prints an error message when the OPTIONAL value is
@@ -241,6 +254,17 @@ ask_setting() {
         msg="$(local_paths_error "$key" "$ANSWER")"
         if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
         return 0 ;;
+      RUST__VERSION|NODE__VERSION)
+        # Optional: Enter = the shown default (empty when none), "-" clears it.
+        if [ "$key" = RUST__VERSION ]; then
+          ask "RUST__VERSION (optional: exact Rust version to pin, e.g. 1.101.0; empty = latest; Enter = keep, - clears)" "$default"
+        else
+          ask "NODE__VERSION (optional: Node major version to pin, e.g. 26; empty = current LTS; Enter = keep, - clears)" "$default"
+        fi
+        [ "$ANSWER" = "-" ] && ANSWER=""
+        msg="$(tool_version_error "$key" "$ANSWER")"
+        if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
+        return 0 ;;
       CORPORATE__RESTRICTED)
         # Optional: Enter = the shown default (empty when none), "-" clears it.
         ask "CORPORATE__RESTRICTED (optional: true = corporate machine with antivirus/EDR or restricted permissions, WezTerm is not installed and is removed; false or empty = no; Enter = keep, - clears)" "$default"
@@ -353,6 +377,12 @@ write_config() {
       "# OPTIONAL (may be empty = download): an existing Maven home." \
       "MAVEN__LOCAL_PATH=$CUR_MAVEN__LOCAL_PATH" \
       "" \
+      "# OPTIONAL version pins (may be empty): RUST__VERSION = exact Rust version" \
+      "# (e.g. 1.101.0; empty = latest), NODE__VERSION = Node major (e.g. 26; empty =" \
+      "# current LTS). Older installs of each are uninstalled by their stage." \
+      "RUST__VERSION=$CUR_RUST__VERSION" \
+      "NODE__VERSION=$CUR_NODE__VERSION" \
+      "" \
       "# OPTIONAL (may be empty = none): up to 9 folders for yazi's g 1 .. g 9 and nav's t," \
       "# separated by ; - each absolute or starting with ~ (home). Example: ~/projects;/opt/work" \
       "FOLDER__SHORTCUTS=$CUR_FOLDER__SHORTCUTS" \
@@ -383,6 +413,11 @@ default_for() {
   [ -f "$CONFIG_FILE" ] && value="$(get_config_value "$key")"
   case "$key" in
     JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|CORPORATE__RESTRICTED) ;;   # optional: the file's value, else empty
+    RUST__VERSION|NODE__VERSION)
+      # A pin absent from the file (older file) offers the sample's pin.
+      if [ ! -f "$CONFIG_FILE" ] || ! grep -qE "^[[:space:]]*${key}[[:space:]]*=" "$CONFIG_FILE"; then
+        value="$(get_config_value "$key" "$SAMPLE_FILE")"
+      fi ;;
     GIT__NAME)  [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.name 2>/dev/null || true)" ;;
     GIT__EMAIL) [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.email 2>/dev/null || true)" ;;
     GIT__SSL_VERIFY)
@@ -422,6 +457,10 @@ invalid_keys() {
       case "$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')" in ''|true|false) ;; *) out="$out $key" ;; esac
       continue
     fi
+    case "$key" in RUST__VERSION|NODE__VERSION)
+      [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key"
+      continue ;;
+    esac
     [ -n "$(local_paths_error "$key" "$value")" ] && out="$out $key"
   done
   for key in $REQUIRED_KEYS; do
@@ -499,6 +538,8 @@ if [ "$INTERACTIVE" = 1 ]; then
     printf '  %-24s %s\n' JAVA__DEFAULT "$(get_config_value JAVA__DEFAULT)" >&2
     printf '  %-24s %s\n' JAVA__LOCAL_PATHS "$(get_config_value JAVA__LOCAL_PATHS)" >&2
     printf '  %-24s %s\n' MAVEN__LOCAL_PATH "$(get_config_value MAVEN__LOCAL_PATH)" >&2
+    printf '  %-24s %s\n' RUST__VERSION "$(get_config_value RUST__VERSION)" >&2
+    printf '  %-24s %s\n' NODE__VERSION "$(get_config_value NODE__VERSION)" >&2
     printf '  %-24s %s\n' FOLDER__SHORTCUTS "$(get_config_value FOLDER__SHORTCUTS)" >&2
     printf '  %-24s %s\n' CORPORATE__RESTRICTED "$(get_config_value CORPORATE__RESTRICTED)" >&2
     CHOICE=""
