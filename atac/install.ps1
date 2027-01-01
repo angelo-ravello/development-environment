@@ -7,7 +7,7 @@
 # github.com/jdx/mise/registry.toml), but it ships prebuilt GitHub release
 # binaries for both OSes, so mise's generic "github:" backend installs it
 # directly from Julien-cpsn/ATAC's releases - no manual portable-zip
-# download/extract needed here, unlike git/wezterm (which aren't on GitHub
+# download/extract needed here, unlike git (which isn't on GitHub
 # Releases in a shape mise's backend can auto-detect).
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot ".." "lib" "common.ps1")

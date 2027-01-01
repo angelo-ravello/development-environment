@@ -52,7 +52,7 @@ Sync-DotLink -Source (Join-Path $PSScriptRoot "init.lua") -Target "~/.config/yaz
 # generated here at install time, not hardcoded in the tracked file,
 # since a different machine running this same repo could have completely
 # different drive letters. yazi's config is plain TOML with no scripting
-# (unlike wezterm.lua/java.lua, both Lua), so there's no way for yazi
+# (unlike java.lua, which is Lua), so there's no way for yazi
 # itself to detect drives at its own runtime - this has to happen here.
 #
 # Uppercase second key (g + Shift+C, not g + c) deliberately: checked
@@ -102,7 +102,7 @@ $endMarker   = "# <<< yazi shell wrapper (managed by development-environment/yaz
 
 if ($IsWindows) {
   # pwsh7's CurrentUserAllHosts profile (Documents\PowerShell\profile.ps1):
-  # loaded by every pwsh host - console (WezTerm, Windows Terminal) and the
+  # loaded by every pwsh host - console (Windows Terminal) and the
   # VS Code / IntelliJ terminals alike - unlike $PROFILE (CurrentUserCurrentHost,
   # console host only). Windows PowerShell 5.1 uses a different folder and
   # is deliberately not touched: everything past prereq.ps1 assumes pwsh7.

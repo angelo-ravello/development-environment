@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 # Installs tmux (via mise) and deploys its config. LINUX ONLY - tmux has
-# no native Windows build, so on Windows this is a no-op (use WezTerm's
-# built-in multiplexer there). Runs under pwsh7.
+# no native Windows build, so on Windows this is a no-op (use Windows
+# Terminal's panes and tabs there). Runs under pwsh7.
 #
 # tmux is in mise's registry as `aqua:tmux/tmux-builds` (static prebuilt
 # Linux binaries - verified with `mise registry tmux` / `mise latest

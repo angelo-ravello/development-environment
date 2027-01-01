@@ -167,15 +167,6 @@ function Get-AppConfigValue {
   return $config[$Key]
 }
 
-# CORPORATE__RESTRICTED (optional key): $true when application.properties
-# says "true" (any case) - a corporate machine (antivirus/EDR, restricted
-# permissions) where some tools must not be installed (today: WezTerm, whose
-# stage removes it instead). Absent, empty or "false" -> $false.
-function Test-CorporateRestricted {
-  $value = [string](Get-AppConfig)["CORPORATE__RESTRICTED"]
-  return ($value.Trim() -ieq "true")
-}
-
 # Parses the raw JAVA__VERSIONS ("8, 11,17") and JAVA__DEFAULT ("25") strings
 # into [pscustomobject]@{ Versions = [int[]] sorted ascending, no duplicates;
 # Default = [int] }. Throws a clear error when a version is not a positive
@@ -829,6 +820,9 @@ function Test-AppConfigComplete {
   if ($otherKeys.Count -gt 0) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties still has $otherPrefix keys ($($otherKeys -join ', ')) for the other OS - they are ignored here; the next interactive prereq run removes them."
   }
+  if ($config.Contains("CORPORATE__RESTRICTED")) {
+    Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: CORPORATE__RESTRICTED is no longer used (it only controlled WezTerm, which this repo no longer installs) and is ignored; the next interactive prereq run removes it."
+  }
   if ([string]$config["YAZI__SHORTCUTS"]) {
     Write-Log -Tag "bootstrap" -Level "WARN" -Message "application.properties: YAZI__SHORTCUTS was renamed to FOLDER__SHORTCUTS and is ignored - rename the key to keep your shortcuts."
   }
@@ -845,7 +839,7 @@ function Test-AppConfigComplete {
     try { $null = ConvertTo-JavaConfig -Versions $config["JAVA__VERSIONS"] -Default $config["JAVA__DEFAULT"] }
     catch { $bad += "JAVA__VERSIONS/JAVA__DEFAULT ($($_.Exception.Message))" }
   }
-  # JAVA__LOCAL_PATHS / MAVEN__LOCAL_PATH / FOLDER__SHORTCUTS (and CORPORATE__RESTRICTED,
+  # JAVA__LOCAL_PATHS / MAVEN__LOCAL_PATH / FOLDER__SHORTCUTS (and the RUST__/NODE__ pins,
   # below) are the OPTIONAL keys: absent
   # or empty is fine (the tool is downloaded instead). When set, every path
   # must be an existing JDK / Maven home. Which major a JDK is (and that it
@@ -865,15 +859,11 @@ function Test-AppConfigComplete {
     $shapeError = Get-ShortcutPathShapeError -Path $p
     if ($shapeError) { $bad += "FOLDER__SHORTCUTS ($shapeError)" }
   }
-  # CORPORATE__RESTRICTED is optional: absent or empty means false. When set
-  # it must be true or false.
   # RUST__VERSION / NODE__VERSION are optional version pins.
   foreach ($key in @("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")) {
     $err = Get-ToolVersionError -Key $key -Value ([string]$config[$key])
     if ($err) { $bad += "$key ($err)" }
   }
-  $corporate = [string]$config["CORPORATE__RESTRICTED"]
-  if ($corporate.Trim() -and $corporate.Trim() -notmatch '^(?i:true|false)$') { $bad += "CORPORATE__RESTRICTED (must be true or false, or empty)" }
   if ($bad.Count -gt 0) {
     $path = Join-Path (Split-Path -Parent $PSScriptRoot) "application.properties"
     throw "$path is incomplete - fill in: $($bad -join ', '). Re-run prereq.ps1 (Windows) / prereq.sh (Linux) to be asked for them, or edit the file by hand (see application.properties.sample)."
@@ -959,7 +949,7 @@ function Get-LatestGithubAsset {
 # don't re-fetch it and you can always see what actually got downloaded.
 #
 # Pass -Force to always re-download and re-extract even if a same-named
-# file already exists - needed for rolling releases (e.g. WezTerm's
+# file already exists - for a forced reinstall, or a rolling release (e.g. a
 # "nightly" tag) whose asset filename never changes even though its
 # contents do, which would otherwise make the filename-based cache above
 # stick forever on the first build ever downloaded.
@@ -996,47 +986,6 @@ function Install-PortableZip {
   $size = (Get-Item $dest).Length
   Write-Log -Message "$size bytes - extracting to $DestDir"
   Expand-Archive -Path $dest -DestinationPath $DestDir -Force
-}
-
-# Downloads a .tar.gz into $DownloadsDir (same caching/keep-the-file
-# behavior as Install-PortableZip) and extracts it into $DestDir.
-# Linux-only (shells out to `tar`, which ships by default on virtually
-# every distro - unlike .zip handling, .tar.gz needs no pure-.NET
-# equivalent worth hand-rolling here).
-function Install-PortableTarGz {
-  param(
-    [Parameter(Mandatory)][string]$Url,
-    [Parameter(Mandatory)][string]$DestDir,
-    [Parameter(Mandatory)][string]$DownloadsDir,
-    [int]$TimeoutSec = 300
-  )
-  if (-not $IsLinux) {
-    throw "Install-PortableTarGz is Linux-only"
-  }
-  New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
-  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
-
-  $fileName = Split-Path -Leaf ([Uri]$Url).AbsolutePath
-  $dest = Join-Path $DownloadsDir $fileName
-
-  if (Test-Path $dest) {
-    Write-Log -Message "Already downloaded at $dest - skipping download"
-  } else {
-    Write-Log -Message "Downloading $Url"
-    Write-Log -Message "-> $dest (timeout ${TimeoutSec}s)"
-    try {
-      Invoke-WebRequest -UseBasicParsing -TimeoutSec $TimeoutSec -Uri $Url -OutFile $dest
-    } catch {
-      throw "Timed out or failed downloading $Url after ${TimeoutSec}s (offline? behind a proxy/firewall?): $($_.Exception.Message)"
-    }
-  }
-
-  $size = (Get-Item $dest).Length
-  Write-Log -Message "$size bytes - extracting to $DestDir"
-  & tar -xzf $dest -C $DestDir
-  if ($LASTEXITCODE -ne 0) {
-    throw "tar exited with code $LASTEXITCODE while extracting $dest"
-  }
 }
 
 # Persists a directory to the user's PATH and to the current session.
@@ -1083,38 +1032,6 @@ function Add-UserPath {
   }
 }
 
-# Removes a directory from the user's PATH (every spelling of it) and from
-# the current session. Used to clean up after a tool moved location, e.g.
-# the old ~/.local/opt/<tool> default before INSTALL_DIR existed.
-#   Windows: HKCU\Environment\Path.
-#   Linux:   the `export PATH="$PATH:<dir>"` lines Add-UserPath wrote.
-function Remove-UserPath {
-  param([Parameter(Mandatory)][string]$Dir)
-
-  if ($IsWindows) {
-    $target = Get-NormalizedPathEntry $Dir
-    $parts = Get-UserPathEntries
-    $kept = @($parts | Where-Object { (Get-NormalizedPathEntry $_) -ne $target })
-    if ($kept.Count -ne @($parts).Count) {
-      Set-UserPathEntries -Entries $kept
-      Write-Log -Message "Remove-UserPath: removed $(@($parts).Count - $kept.Count) entr(y/ies) for $Dir from HKCU\Environment\Path"
-    }
-    $env:Path = (($env:Path -split ";") | Where-Object { $_ -and (Get-NormalizedPathEntry $_) -ne $target }) -join ";"
-  }
-  if ($IsLinux) {
-    foreach ($rc in @("$HOME/.profile", "$HOME/.bashrc")) {
-      if (-not (Test-Path $rc)) { continue }
-      $line = "export PATH=`"`$PATH:$Dir`""
-      $content = Get-Content $rc
-      if ($content -contains $line) {
-        $content | Where-Object { $_ -ne $line } | Set-Content $rc
-        Write-Log -Message "Remove-UserPath: removed $Dir from $rc"
-      }
-    }
-    $env:Path = (($env:Path -split ":") | Where-Object { $_ -and $_ -ne $Dir }) -join ":"
-  }
-}
-
 # Canonical form of a path for comparisons: full path, no trailing
 # separator. On Windows also: environment variables expanded, "/" turned
 # into "\", lowercased (Windows paths are case-insensitive). Linux paths
@@ -1131,33 +1048,6 @@ function Get-NormalizedPathEntry {
   $full = $Entry.Trim()
   try { $full = [System.IO.Path]::GetFullPath($full) } catch { }
   return ($full.Length -gt 1) ? $full.TrimEnd("/") : $full
-}
-
-# Full path of the executable a NEW shell would run for $Name, or $null.
-# Windows: walks the PATH a new process gets (machine entries first, then
-# user, read from the registry) instead of this process's $env:Path, which
-# can be stale or extended in ways a new terminal never sees. That is what
-# catches an older copy elsewhere on PATH shadowing the one just installed.
-# Linux: the PATH comes from shell profiles, so this process's $env:Path is
-# used.
-function Resolve-CommandOnNewShell {
-  param([Parameter(Mandatory)][string]$Name)
-
-  if ($IsWindows) {
-    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
-    $exts = @(".exe", ".cmd", ".bat", ".com")
-    foreach ($entry in @($machine) + @(Get-UserPathEntries)) {
-      if (-not $entry.Trim()) { continue }
-      $dir = [Environment]::ExpandEnvironmentVariables($entry.Trim())
-      foreach ($ext in $exts) {
-        $candidate = Join-Path $dir "$Name$ext"
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
-      }
-    }
-    return $null
-  }
-  $cmd = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  return $cmd ? $cmd.Source : $null
 }
 
 # Windows only. The user PATH entries exactly as stored, WITHOUT expanding

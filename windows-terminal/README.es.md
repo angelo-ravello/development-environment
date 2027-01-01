@@ -3,13 +3,13 @@
 [English](README.md) · **Español**
 
 Atajos aplicados por `install.ps1` (fusionados en el `settings.json` de WT).
-Siguen un esquema por capas compartido con WezTerm y tmux: mismas letras,
+Siguen un esquema por capas compartido con tmux: mismas letras,
 distinto modificador.
 
-| Capa                                 | Modificador                      |
-| ------------------------------------ | -------------------------------- |
-| Terminal (Windows Terminal, WezTerm) | `Ctrl+Shift+<letra>`             |
-| tmux (`tmux/README.es.md`)           | `Alt+Shift+<letra>`, sin prefijo |
+| Capa                        | Modificador                      |
+| --------------------------- | -------------------------------- |
+| Terminal (Windows Terminal) | `Ctrl+Shift+<letra>`             |
+| tmux (`tmux/README.es.md`)  | `Alt+Shift+<letra>`, sin prefijo |
 
 ## Paneles
 
@@ -44,7 +44,7 @@ distinto modificador.
 | `Ctrl+V`                        | **Sin** asignar: llega al programa. PowerShell pega con él; Neovim entra en modo visual de bloque |
 | `Ctrl+Shift+PgUp` / `PgDn`      | Desplazar una página (default de WT)                                                              |
 | `Ctrl+,`                        | Configuración (default de WT)                                                                     |
-| `Alt+Enter` / `F11`             | Pantalla completa (default de WT; WezTerm también usa `Alt+Enter`)                                |
+| `Alt+Enter` / `F11`             | Pantalla completa (default de WT)                                                                 |
 
 ## Perfiles y paneles
 

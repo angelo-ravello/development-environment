@@ -326,8 +326,8 @@ return {
   -- and no image tool is needed: the kitty/wezterm/ghostty, magick, gs,
   -- tectonic/pdflatex and mmdc lines that `:checkhealth snacks` still prints
   -- under "Snacks.image" (after "setup {disabled}") can be ignored.
-  -- To turn it back on: enabled = true (WezTerm shows images as a floating
-  -- preview only, doc = { inline = false, float = true }).
+  -- To turn it back on: enabled = true (needs a terminal that speaks the
+  -- kitty graphics protocol, e.g. kitty, wezterm or ghostty).
   {
     "folke/snacks.nvim",
     opts = {

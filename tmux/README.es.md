@@ -4,7 +4,7 @@
 
 Atajos definidos en `tmux.conf` (solo Linux). `Alt+Shift+<letra>` sin
 prefijo (`bind -n`): las mismas letras que usan las terminales con
-`Ctrl+Shift` (`windows-terminal/README.es.md`, `wezterm/README.es.md`). El
+`Ctrl+Shift` (`windows-terminal/README.es.md`). El
 prefijo sigue siendo el `Ctrl+B` por defecto.
 
 `Alt+<letra>` a secas se deja libre a propósito: LazyVim y sus pickers lo

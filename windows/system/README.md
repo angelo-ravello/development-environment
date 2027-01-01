@@ -91,7 +91,7 @@ Web results in Start: Microsoft documents only device-wide policies for this (ad
 | --------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | File Explorer options       | Explorer > View > Show > File name extensions, Hidden items. **Tweaks `FileExtensions`, `HiddenFiles`** | See extensions and dotfiles                                                              |
 | Windows Terminal as default | Windows Terminal > Settings > Startup > Default terminal application                                    | Console apps open in Terminal instead of conhost                                         |
-| Terminal profile            | See `wezterm/` and `windows-terminal/` in this repo                                                     | Keybindings and fonts are managed by this repo                                           |
+| Terminal profile            | See `windows-terminal/` in this repo                                                                    | Keybindings and fonts are managed by this repo                                           |
 | Git long paths              | `core.longpaths = true` in this repo's `git/gitconfig`                                                  | Git handles deep Maven/`node_modules` paths on its own, without the machine-wide OS flag |
 | WSL2 resource caps          | See [WSL](../wsl/README.md)                                                                             | Caps WSL's memory and CPUs                                                               |
 

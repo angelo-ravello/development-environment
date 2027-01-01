@@ -86,9 +86,6 @@ Write-Log "Unblocked $blockedCount of $($ps1Files.Count) .ps1 file(s) that carri
 # versions are detected here (java/install.ps1 and maven/install.ps1 do that).
 # A third optional key, FOLDER__SHORTCUTS, only has its path SHAPES validated here
 # (absolute Windows path or "~"); yazi/install.ps1 skips folders that don't exist.
-# A fourth optional key, CORPORATE__RESTRICTED, is true or false (empty = false):
-# true marks a corporate machine (antivirus/EDR, restricted permissions) where
-# WezTerm is not installed and is removed by its stage instead.
 # Two more optional keys pin tool versions: RUST__VERSION (an exact x.y.z) and
 # NODE__VERSION (a major, e.g. 26); empty = latest Rust / current Node LTS.
 # Each path is an absolute Windows path (e.g. "D:\tools\download") or a
@@ -115,10 +112,9 @@ $RequiredKeys = $PathKeys + @("GIT__NAME", "GIT__EMAIL", "GIT__SSL_VERIFY") + $J
 # The ONLY keys allowed to be empty/absent: local JDK homes (";"-separated), a
 # local Maven home (empty = download them with mise instead) and FOLDER__SHORTCUTS
 # (";"-separated folders for yazi's "g 1".."g 9"; empty = no shortcuts).
-# CORPORATE__RESTRICTED is optional too: true/false, empty = false.
 # RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS);
 # RUST__TARGETS optional extra rustup targets (comma-separated, empty = none).
-$OptionalKeys = @("JAVA__LOCAL_PATHS", "MAVEN__LOCAL_PATH", "RUST__VERSION", "RUST__TARGETS", "NODE__VERSION", "FOLDER__SHORTCUTS", "CORPORATE__RESTRICTED")
+$OptionalKeys = @("JAVA__LOCAL_PATHS", "MAVEN__LOCAL_PATH", "RUST__VERSION", "RUST__TARGETS", "NODE__VERSION", "FOLDER__SHORTCUTS")
 $ToolPinKeys = @("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")
 
 # Returns an error message for a non-empty, malformed version pin, else $null.
@@ -249,16 +245,7 @@ function Read-ConfigSettings {
   param([string[]]$Keys, [hashtable]$Defaults)
   $result = [ordered]@{}
   foreach ($key in $Keys) {
-    if ($key -eq "CORPORATE__RESTRICTED") {
-      # Optional: Enter = the shown default (empty when there is none), "-" clears it.
-      while ($true) {
-        $v = ([string](Read-Answer -Prompt "CORPORATE__RESTRICTED (optional: true = corporate machine with antivirus/EDR or restricted permissions, WezTerm is not installed and is removed; false or empty = no; Enter = keep, - clears)" -Default $Defaults[$key])).ToLowerInvariant()
-        if ($v -eq "-") { $v = "" }
-        if ($v -and $v -notin @("true", "false")) { Write-Log -Level WARN "CORPORATE__RESTRICTED '$v' must be true, false or empty."; continue }
-        $result[$key] = $v
-        break
-      }
-    } elseif ($key -eq "FOLDER__SHORTCUTS") {
+    if ($key -eq "FOLDER__SHORTCUTS") {
       # Optional: Enter = the shown default (empty when there is none), "-" clears it.
       while ($true) {
         $v = Read-Answer -Prompt "FOLDER__SHORTCUTS (optional: up to 9 folders for yazi's g 1..g 9 and nav's t, separated by semicolons; absolute or ~; Enter = none/keep, - clears)" -Default $Defaults[$key]
@@ -401,10 +388,6 @@ function New-ConfigText {
     "# OPTIONAL (may be empty = none): up to 9 folders for yazi's g 1 .. g 9 and nav's t,",
     "# separated by ; - each absolute or starting with ~ (home). Example: ~/projects;D:\work",
     "FOLDER__SHORTCUTS=$($Values['FOLDER__SHORTCUTS'])",
-    "",
-    "# OPTIONAL (may be empty = false): true on a corporate machine (antivirus/EDR,",
-    "# restricted permissions) - WezTerm is then not installed, and removed if present.",
-    "CORPORATE__RESTRICTED=$(([string]$Values['CORPORATE__RESTRICTED']).ToLowerInvariant())",
     ""
   )
   return ($lines -join "`n")
@@ -452,7 +435,6 @@ function Get-InvalidConfigKeys {
   foreach ($key in $OptionalKeys) {
     if (-not $Config.ContainsKey($key)) { if ($AskAbsentOptional) { $bad += $key }; continue }
     if ($key -eq "FOLDER__SHORTCUTS") { if (Get-ShortcutListError -Value $Config[$key]) { $bad += $key }; continue }
-    if ($key -eq "CORPORATE__RESTRICTED") { if ($Config[$key] -and $Config[$key] -notmatch '^(?i:true|false)$') { $bad += $key }; continue }
     if ($ToolPinKeys -contains $key) { if (Get-ToolVersionError -Key $key -Value $Config[$key]) { $bad += $key }; continue }
     $exe = if ($key -eq "JAVA__LOCAL_PATHS") { "java.exe" } else { "mvn.cmd" }
     if (Get-LocalPathListError -Value $Config[$key] -Exe $exe) { $bad += $key }
@@ -523,12 +505,12 @@ if (-not (Test-Path -LiteralPath $configPath)) {
     Write-Log "No application.properties yet - answer the questions below (Enter keeps the [default]; every value is required)."
     $answers = Read-ConfigSettings -Keys $KnownKeys -Defaults (Get-PromptDefaults -Config @{})
     Save-ConfigValues -Path $configPath -Config @{} -Answers $answers
-    Write-Log "Created $configPath (only the WINDOWS__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks) with your answers."
+    Write-Log "Created $configPath (only the WINDOWS__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks) with your answers."
   } else {
     # Sample defaults for this OS's paths; git identity stays empty (the
     # check below then fails by design - it can only be filled in by hand).
     Save-ConfigValues -Path $configPath -Config (Get-PromptDefaultsFromSample) -Answers $null
-    Write-Log "Non-interactive session: created $configPath with the sample's default values (only the WINDOWS__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks)."
+    Write-Log "Non-interactive session: created $configPath with the sample's default values (only the WINDOWS__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks)."
   }
 }
 
@@ -538,7 +520,7 @@ if ($interactive) {
     $missing = @(Get-InvalidConfigKeys -Config $cfg -AskAbsentOptional)
     $extra = @(Get-ExtraConfigKeys -Config $cfg)
     if ($extra.Count -gt 0 -and -not $extraWarned) {
-      Write-Log -Level WARN "$configPath has key(s) outside the WINDOWS__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks (other OS or unknown): $($extra -join ', '). They will be REMOVED when the file is saved below."
+      Write-Log -Level WARN "$configPath has key(s) outside the WINDOWS__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks (other OS or unknown): $($extra -join ', '). They will be REMOVED when the file is saved below."
       $extraWarned = $true
     }
     if ($missing.Count -gt 0) {
@@ -563,7 +545,6 @@ if ($interactive) {
     Write-Host "  RUST__TARGETS            $($cfg['RUST__TARGETS'])"
     Write-Host "  NODE__VERSION            $($cfg['NODE__VERSION'])"
     Write-Host "  FOLDER__SHORTCUTS        $($cfg['FOLDER__SHORTCUTS'])"
-    Write-Host "  CORPORATE__RESTRICTED    $($cfg['CORPORATE__RESTRICTED'])"
     $choice = $null
     while (-not $choice) {
       $a = (Read-Answer -Prompt "Use these settings? [Y/n/e]" -Default "y").ToLowerInvariant()
@@ -590,7 +571,7 @@ if ($interactive) {
   $cfgNow = Read-ConfigFile -Path $configPath
   $extra = @(Get-ExtraConfigKeys -Config $cfgNow)
   if ($extra.Count -gt 0) {
-    Write-Log -Level WARN "$configPath has key(s) outside the WINDOWS__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks (other OS or unknown): $($extra -join ', '). Left untouched (non-interactive); an interactive prereq run removes them."
+    Write-Log -Level WARN "$configPath has key(s) outside the WINDOWS__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks (other OS or unknown): $($extra -join ', '). Left untouched (non-interactive); an interactive prereq run removes them."
   }
   $missing = @(Get-InvalidConfigKeys -Config $cfgNow)
   if ($missing.Count -gt 0) {

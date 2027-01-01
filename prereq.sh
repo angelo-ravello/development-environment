@@ -62,9 +62,6 @@ log "Dotfiles repo: $REPO_ROOT"
 # versions are detected here (java/install.ps1 and maven/install.ps1 do that).
 # A third optional key, FOLDER__SHORTCUTS, only has its path SHAPES validated here
 # (absolute Linux path or "~"); yazi/install.ps1 skips folders that don't exist.
-# A fourth optional key, CORPORATE__RESTRICTED, is true or false (empty = false):
-# true marks a corporate machine (antivirus/EDR, restricted permissions) where
-# WezTerm is not installed and is removed by its stage instead.
 # Two more optional keys pin tool versions: RUST__VERSION (an exact x.y.z) and
 # NODE__VERSION (a major, e.g. 26); empty = latest Rust / current Node LTS.
 # Each path is an absolute Linux path (e.g. "/opt/tools/download") or a
@@ -91,10 +88,9 @@ REQUIRED_KEYS="$PATH_KEYS GIT__NAME GIT__EMAIL GIT__SSL_VERIFY JAVA__VERSIONS JA
 # The ONLY keys allowed to be empty/absent: local JDK homes (";"-separated), a
 # local Maven home (empty = download them with mise instead) and FOLDER__SHORTCUTS
 # (";"-separated folders for yazi's "g 1".."g 9"; empty = no shortcuts).
-# CORPORATE__RESTRICTED is optional too: true/false, empty = false.
 # RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS);
 # RUST__TARGETS optional extra rustup targets (comma-separated, empty = none).
-OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION RUST__TARGETS NODE__VERSION FOLDER__SHORTCUTS CORPORATE__RESTRICTED"
+OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION RUST__TARGETS NODE__VERSION FOLDER__SHORTCUTS"
 ALL_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
 
 tool_version_error() {
@@ -269,15 +265,6 @@ ask_setting() {
         msg="$(tool_version_error "$key" "$ANSWER")"
         if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
         return 0 ;;
-      CORPORATE__RESTRICTED)
-        # Optional: Enter = the shown default (empty when none), "-" clears it.
-        ask "CORPORATE__RESTRICTED (optional: true = corporate machine with antivirus/EDR or restricted permissions, WezTerm is not installed and is removed; false or empty = no; Enter = keep, - clears)" "$default"
-        ANSWER="$(printf '%s' "$ANSWER" | tr '[:upper:]' '[:lower:]')"
-        [ "$ANSWER" = "-" ] && ANSWER=""
-        case "$ANSWER" in
-          ''|true|false) return 0 ;;
-          *) log "WARN" "CORPORATE__RESTRICTED '$ANSWER' must be true, false or empty."; continue ;;
-        esac ;;
       FOLDER__SHORTCUTS)
         # Optional: Enter = the shown default (empty when none), "-" clears it.
         ask "FOLDER__SHORTCUTS (optional: up to 9 folders for yazi's g 1..g 9 and nav's t, separated by semicolons; absolute or ~; Enter = none/keep, - clears)" "$default"
@@ -391,11 +378,7 @@ write_config() {
       "" \
       "# OPTIONAL (may be empty = none): up to 9 folders for yazi's g 1 .. g 9 and nav's t," \
       "# separated by ; - each absolute or starting with ~ (home). Example: ~/projects;/opt/work" \
-      "FOLDER__SHORTCUTS=$CUR_FOLDER__SHORTCUTS" \
-      "" \
-      "# OPTIONAL (may be empty = false): true on a corporate machine (antivirus/EDR," \
-      "# restricted permissions) - WezTerm is then not installed, and removed if present." \
-      "CORPORATE__RESTRICTED=$(printf '%s' "$CUR_CORPORATE__RESTRICTED" | tr '[:upper:]' '[:lower:]')"
+      "FOLDER__SHORTCUTS=$CUR_FOLDER__SHORTCUTS"
   } > "$tmp"
   cat "$tmp" > "$CONFIG_FILE"
   rm -f "$tmp"
@@ -418,7 +401,7 @@ default_for() {
   local key="$1" value=""
   [ -f "$CONFIG_FILE" ] && value="$(get_config_value "$key")"
   case "$key" in
-    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|CORPORATE__RESTRICTED) ;;   # optional: the file's value, else empty
+    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS) ;;   # optional: the file's value, else empty
     RUST__VERSION|RUST__TARGETS|NODE__VERSION)
       # A pin absent from the file (older file) offers the sample's pin.
       if [ ! -f "$CONFIG_FILE" ] || ! grep -qE "^[[:space:]]*${key}[[:space:]]*=" "$CONFIG_FILE"; then
@@ -457,10 +440,6 @@ invalid_keys() {
     if [ "$present" = 0 ]; then [ "${1:-}" = "ask-absent" ] && out="$out $key"; continue; fi
     if [ "$key" = "FOLDER__SHORTCUTS" ]; then
       [ -n "$(shortcuts_error "$value")" ] && out="$out $key"
-      continue
-    fi
-    if [ "$key" = "CORPORATE__RESTRICTED" ]; then
-      case "$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')" in ''|true|false) ;; *) out="$out $key" ;; esac
       continue
     fi
     case "$key" in RUST__VERSION|RUST__TARGETS|NODE__VERSION)
@@ -508,12 +487,12 @@ if [ ! -f "$CONFIG_FILE" ]; then
     log "No application.properties yet - answer the questions below (Enter keeps the [default]; every value is required)."
     # shellcheck disable=SC2086
     ask_and_store $ALL_KEYS
-    log "Created $CONFIG_FILE (only the LINUX__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks) with your answers."
+    log "Created $CONFIG_FILE (only the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks) with your answers."
   else
     # Sample defaults for this OS's paths; git identity stays empty (the
     # check below then fails by design - it can only be filled in by hand).
     write_config
-    log "Non-interactive session: created $CONFIG_FILE with the sample's default values (only the LINUX__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks)."
+    log "Non-interactive session: created $CONFIG_FILE with the sample's default values (only the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks)."
   fi
 fi
 
@@ -523,7 +502,7 @@ if [ "$INTERACTIVE" = 1 ]; then
     MISSING="$(invalid_keys ask-absent)"
     EXTRA="$(extra_keys "$CONFIG_FILE")"
     if [ -n "$EXTRA" ] && [ "$EXTRA_WARNED" = 0 ]; then
-      log "WARN" "$CONFIG_FILE has key(s) outside the LINUX__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks (other OS or unknown): ${EXTRA// /, }. They will be REMOVED when the file is saved below."
+      log "WARN" "$CONFIG_FILE has key(s) outside the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks (other OS or unknown): ${EXTRA// /, }. They will be REMOVED when the file is saved below."
       EXTRA_WARNED=1
     fi
     if [ -n "$MISSING" ]; then
@@ -548,7 +527,6 @@ if [ "$INTERACTIVE" = 1 ]; then
     printf '  %-24s %s\n' RUST__TARGETS "$(get_config_value RUST__TARGETS)" >&2
     printf '  %-24s %s\n' NODE__VERSION "$(get_config_value NODE__VERSION)" >&2
     printf '  %-24s %s\n' FOLDER__SHORTCUTS "$(get_config_value FOLDER__SHORTCUTS)" >&2
-    printf '  %-24s %s\n' CORPORATE__RESTRICTED "$(get_config_value CORPORATE__RESTRICTED)" >&2
     CHOICE=""
     while [ -z "$CHOICE" ]; do
       ask "Use these settings? [Y/n/e]" "y"
@@ -578,7 +556,7 @@ if [ "$INTERACTIVE" = 1 ]; then
 else
   EXTRA="$(extra_keys "$CONFIG_FILE")"
   if [ -n "$EXTRA" ]; then
-    log "WARN" "$CONFIG_FILE has key(s) outside the LINUX__, GIT__, JAVA__, MAVEN__, FOLDER__ and CORPORATE__ blocks (other OS or unknown): ${EXTRA// /, }. Left untouched (non-interactive); an interactive prereq run removes them."
+    log "WARN" "$CONFIG_FILE has key(s) outside the LINUX__, GIT__, JAVA__, MAVEN__, RUST__, NODE__ and FOLDER__ blocks (other OS or unknown): ${EXTRA// /, }. Left untouched (non-interactive); an interactive prereq run removes them."
   fi
   MISSING="$(invalid_keys)"
   if [ -n "$MISSING" ]; then

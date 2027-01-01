@@ -6,8 +6,8 @@
 #
 # The font is drawn by the terminal on the machine showing the window, so
 # this matters on the Windows side even when Neovim itself runs on Linux
-# over SSH/WSL. windows-terminal/install.ps1 and wezterm/wezterm.lua then
-# select it by family name ($FontFamily below).
+# over SSH/WSL. windows-terminal/install.ps1 then
+# selects it by family name ($FontFamily below).
 #
 #   Windows: .ttf files into %LOCALAPPDATA%\Microsoft\Windows\Fonts, each
 #            registered under HKCU\...\Fonts - the per-user font install

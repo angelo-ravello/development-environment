@@ -19,8 +19,8 @@
 #     width setting; the accent-colored line is all it draws).
 #   - JetBrainsMono Nerd Font (installed by fonts/install.ps1) as the
 #     default font for every profile, so Neovim's icons render.
-#   - The Ctrl+Shift+<letter> pane/tab keybindings shared with WezTerm,
-#     and the Alt-based WT defaults unbound so tmux's Alt+Shift+<letter>
+#   - The Ctrl+Shift+<letter> pane/tab keybindings shared with tmux's
+#     Alt+Shift layer, and the Alt-based WT defaults unbound so tmux's Alt+Shift+<letter>
 #     layer reaches tmux (see README.md next to this file for the full table).
 #   - windowingBehavior = "useExisting", so "Open in Terminal" from
 #     Explorer (and any other `wt`/protocol launch) opens a new TAB in the
@@ -195,7 +195,7 @@ if ($IsWindows) {
       # defaults.json), so only our own new-pwsh7-tab command needs an
       # action entry.
       #
-      # Layered scheme shared with WezTerm and tmux (see README.md next to
+      # Layered scheme shared with tmux (see README.md next to
       # this file): terminal layer on Ctrl+Shift+<letter>, tmux layer on
       # Alt+Shift+<letter>. Next/previous tab is N/B in both layers (tmux
       # can't use Tab: Windows owns Alt+Tab); Ctrl+Tab stays as an extra.
@@ -211,7 +211,7 @@ if ($IsWindows) {
       # the user's US-International layout AltGr+P/digits/comma type
       # ö ¡ ² ³ ¤ € ¼ ½ ¾ ‘ ç - a Ctrl+Alt binding there can eat the character.
       # Ctrl+Shift+O opens the profile dropdown (pwsh7 / PowerShell 5 / cmd / Git Bash)
-      # instead, same key as WezTerm's launcher.
+      # instead.
       $bindings = [ordered]@{
         # Duplicate, not SplitPane*: that one opens the default profile in its
         # startingDirectory; this keeps the profile and the folder (OSC 9;9).
@@ -234,7 +234,7 @@ if ($IsWindows) {
         "ctrl+shift+tab"   = "Terminal.PrevTab"
         "ctrl+shift+p"     = "Terminal.ToggleCommandPalette"
         "ctrl+shift+o"     = "Terminal.OpenNewTabDropdown"
-        # Copy / paste / find on Ctrl+Shift+C/V/F, same as WezTerm. These are
+        # Copy / paste / find on Ctrl+Shift+C/V/F. These are
         # WT defaults too (defaults.json 1.25), pinned so both terminals stay
         # identical even if WT's defaults change.
         "ctrl+shift+c"     = "Terminal.CopyToClipboard"

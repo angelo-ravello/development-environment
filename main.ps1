@@ -31,7 +31,7 @@
                     of continuing.
     3. git        - also hard: neovim's install step needs `git` on PATH to
                     clone LazyVim (tmux clones its plugins with it too).
-    4. fonts, wezterm, windows-terminal, atac, gh, python, rust, zig, java,
+    4. fonts, windows-terminal, atac, gh, python, rust, zig, java,
        maven, fzf, zoxide, yazi, tmux, lazygit, lazysql, tree-sitter,
        node, ripgrep, fd, rumdl, neovim - "soft" stages: a
        failure is logged and the run keeps going, since none of these block
@@ -90,7 +90,6 @@ $Catalog = @(
   New-CatalogEntry -Name "mise"             -Hard -Description "Tool/version manager; installs most tools below"
   New-CatalogEntry -Name "git"              -Hard -Description "Portable Git (apt on Linux)"
   New-CatalogEntry -Name "fonts"            -Description "JetBrainsMono Nerd Font, per-user"
-  New-CatalogEntry -Name "wezterm"          -Description "WezTerm terminal (nightly) + config; removed instead when CORPORATE__RESTRICTED=true"
   New-CatalogEntry -Name "windows-terminal" -Platform "windows" -Description "Windows Terminal settings and keybindings"
   New-CatalogEntry -Name "atac"             -Needs @("mise") -Description "ATAC API client (TUI)"
   New-CatalogEntry -Name "gh"               -Needs @("mise") -Description "GitHub CLI"

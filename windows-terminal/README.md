@@ -3,13 +3,13 @@
 **English** · [Español](README.es.md)
 
 Keybindings applied by `install.ps1` (merged into WT's `settings.json`).
-They follow one layered scheme shared with WezTerm and tmux: same letters,
+They follow one layered scheme shared with tmux: same letters,
 different modifier.
 
-| Layer                                | Modifier                        |
-| ------------------------------------ | ------------------------------- |
-| Terminal (Windows Terminal, WezTerm) | `Ctrl+Shift+<letter>`           |
-| tmux (`tmux/README.md`)              | `Alt+Shift+<letter>`, no prefix |
+| Layer                       | Modifier                        |
+| --------------------------- | ------------------------------- |
+| Terminal (Windows Terminal) | `Ctrl+Shift+<letter>`           |
+| tmux (`tmux/README.md`)     | `Alt+Shift+<letter>`, no prefix |
 
 ## Panes
 
@@ -44,7 +44,7 @@ different modifier.
 | `Ctrl+V`                        | **Not** bound: goes to the program. PowerShell pastes with it; Neovim starts visual-block mode |
 | `Ctrl+Shift+PgUp` / `PgDn`      | Scroll one page (WT default)                                                                   |
 | `Ctrl+,`                        | Settings (WT default)                                                                          |
-| `Alt+Enter` / `F11`             | Full screen (WT default; WezTerm also uses `Alt+Enter`)                                        |
+| `Alt+Enter` / `F11`             | Full screen (WT default)                                                                       |
 
 ## Profiles and panes
 

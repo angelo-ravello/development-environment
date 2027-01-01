@@ -4,7 +4,7 @@
 
 Keybindings set in `tmux.conf` (Linux only). `Alt+Shift+<letter>` with no
 prefix (`bind -n`) — the same letters the terminals use with `Ctrl+Shift`
-(`windows-terminal/README.md`, `wezterm/README.md`). The prefix stays the
+(`windows-terminal/README.md`). The prefix stays the
 default `Ctrl+B`.
 
 Plain `Alt+<letter>` is left alone on purpose: LazyVim and its pickers use
