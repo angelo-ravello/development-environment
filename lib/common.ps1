@@ -680,21 +680,29 @@ function Get-RustBuildToolsPlan {
   return (& $plan "gnu" $false $true "no MSVC build tools and no administrator rights: GNU toolchain + WinLibs GCC")
 }
 
+# Version of the installed Visual Studio (Build Tools) instance that has the
+# MSVC C++ tools, as vswhere reports it (e.g. "18.11.6"), or "" when none.
+function Get-MsvcBuildToolsVersion {
+  if (-not $IsWindows) { return "" }
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio" "Installer" "vswhere.exe"
+  if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { return "" }
+  $found = & $vswhere -products "*" -latest -requires "Microsoft.VisualStudio.Component.VC.Tools.x86.x64" -property catalog_productDisplayVersion 2>$null
+  return "$found".Trim()
+}
+
 # Installs the Visual Studio Build Tools with the C++ workload (MSVC,
-# Windows SDK) through Microsoft's bootstrapper, ELEVATED: Windows shows a
-# UAC prompt, and declining it throws. The bootstrapper is always the
-# current release (Microsoft does not publish a fixed-hash one), so it is
-# only run when its Authenticode signature is valid and from Microsoft
-# Corporation. --passive shows progress without questions; the wait is
-# bounded (exit 3010 = a reboot is needed to finish). Licensing: the Build
-# Tools follow the Visual Studio license (see rust/README.md).
+# Windows SDK) through Microsoft's FIXED-VERSION bootstrapper
+# (pins.psd1 MsvcBuildTools, version = RUST__MSVC_VERSION), ELEVATED:
+# Windows shows a UAC prompt, and declining it throws. The download must
+# match its pinned SHA-256 (Save-PinnedDownload) and carry a valid
+# Authenticode signature from Microsoft Corporation. --passive shows
+# progress without questions; the wait is bounded (exit 3010 = a reboot is
+# needed to finish). Licensing: the Build Tools follow the Visual Studio
+# license (see rust/README.md).
 function Install-MsvcBuildTools {
-  param([Parameter(Mandatory)][string]$DownloadsDir, [int]$TimeoutMin = 90)
-  $url = "https://aka.ms/vs/stable/vs_BuildTools.exe"
-  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
-  $exe = Join-Path $DownloadsDir "vs_BuildTools.exe"
-  Write-Log -Tag "rust" -Message "Downloading the Visual Studio Build Tools bootstrapper: $url"
-  Invoke-WebRequest -Uri $url -OutFile $exe -TimeoutSec 300 -UseBasicParsing
+  param([Parameter(Mandatory)][string]$DownloadsDir, [Parameter(Mandatory)]$Pin, [int]$TimeoutMin = 90)
+  $dir = Join-Path $DownloadsDir "vs-buildtools-$($Pin.Version)"
+  $exe = Save-PinnedDownload -Pin $Pin -DownloadsDir $dir -TimeoutSec 300 -Tag "rust"
   $sig = Get-AuthenticodeSignature -LiteralPath $exe
   if ($sig.Status -ne "Valid" -or "$($sig.SignerCertificate.Subject)" -notmatch 'O=Microsoft Corporation') {
     Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
@@ -714,7 +722,12 @@ function Install-MsvcBuildTools {
     throw "The Build Tools installer failed with exit code $code"
   }
   if (-not (Test-MsvcBuildTools)) { throw "The Build Tools installer finished (exit code $code) but vswhere does not find the C++ tools" }
-  Write-Log -Tag "rust" -Message "MSVC build tools installed"
+  $installed = Get-MsvcBuildToolsVersion
+  if ($installed -and $installed -ne $Pin.Version) {
+    Write-Log -Tag "rust" -Level "WARN" -Message "MSVC build tools installed, but vswhere reports version $installed, not the pinned $($Pin.Key)=$($Pin.Version)"
+  } else {
+    Write-Log -Tag "rust" -Message "MSVC build tools $installed installed"
+  }
 }
 
 # One entry of pins.psd1 (repo root) at the version its Key selects in the

@@ -19,9 +19,18 @@ One pinned Rust toolchain via mise (`RUST__VERSION`), its extra targets
   elevated or not (checked with `whoami /groups`, no elevation needed). Only
   the Build Tools installer runs elevated; declining its UAC prompt falls
   back to GNU under `auto`.
-- **MSVC install**: Microsoft's current `vs_BuildTools.exe`
-  (`Microsoft.VisualStudio.Workload.VCTools`), run only when its signature
-  is valid and from Microsoft Corporation.
+- **MSVC install**: Microsoft's fixed-version `vs_BuildTools.exe` for
+  `RUST__MSVC_VERSION` (default `18.11.6`, the LTSC channel: fixes only,
+  longer support), listed in `pins.psd1` with its SHA-256, run only when
+  that hash matches and its signature is valid and from Microsoft
+  Corporation (`Microsoft.VisualStudio.Workload.VCTools`). Build Tools that
+  were already installed are kept as they are; the rust stage logs a WARN
+  when their version is not the pinned one (changing it needs the Visual
+  Studio Installer and admin). To move to a new release, take the Build
+  Tools link from the "Fixed-version Bootstrappers" table of the
+  [Visual Studio release history](https://learn.microsoft.com/en-us/visualstudio/releases/2026/release-history)
+  (the 64-hex segment of the URL is the file's SHA-256), add it to
+  `pins.psd1` and change `RUST__MSVC_VERSION`.
 - **GNU**: the pinned WinLibs GCC (`pins.psd1`, SHA-256 verified) goes to
   `<INSTALL_DIR>/winlibs/<version>` and reaches the `cc` crate (ring,
   rquickjs, ...) through `CC_x86_64_pc_windows_gnu`,

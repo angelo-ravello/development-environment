@@ -236,9 +236,10 @@ herramienta instalada en otra versión. Las herramientas que instalas tú con
 
 **Las descargas fuera de mise están fijadas por SHA-256.** Su versión
 también es una clave (`GIT__VERSION`, `MISE__VERSION`, `FONTS__VERSION`,
-`RUST__WINLIBS_VERSION`), y `pins.psd1` lista, por versión, la URL y el
-SHA-256 de PortableGit, de mise, de la fuente JetBrainsMono Nerd Font y de
-WinLibs GCC. Una versión que no está ahí hace fallar `main.ps1` antes de
+`RUST__WINLIBS_VERSION`, `RUST__MSVC_VERSION`), y `pins.psd1` lista, por
+versión, la URL y el SHA-256 de PortableGit, de mise, de la fuente
+JetBrainsMono Nerd Font, de WinLibs GCC y del bootstrapper de Visual Studio
+Build Tools. Una versión que no está ahí hace fallar `main.ps1` antes de
 ejecutar nada (salvo mise: `mise self-update` verifica él mismo la firma de
 la release), y un valor vacío significa la versión más nueva listada ahí. Un archivo cuyo hash no
 coincide se borra y no se extrae nada. Un mise ya instalado pasa a la

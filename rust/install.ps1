@@ -58,9 +58,22 @@ $buildPlan = Get-RustBuildToolsPlan -Mode $buildToolsMode -HasMsvc $hasMsvc -IsA
 Write-Log -Tag "rust" -Message "Build tools: $($buildPlan.Reason)"
 $paths = Get-BootstrapPaths
 
+if ($hasMsvc -and $buildPlan.Flavor -eq "msvc") {
+  # Installed before (by hand, by IT or by an earlier run): used as it is.
+  # Moving it to another version needs admin and the Visual Studio
+  # Installer, so this only reports a difference from the pin.
+  $msvcPin = Get-Pin -Name "MsvcBuildTools" -AllowUnlisted
+  $msvcHave = Get-MsvcBuildToolsVersion
+  if ($msvcHave -and $msvcHave -ne $msvcPin.Version) {
+    Write-Log -Tag "rust" -Level "WARN" -Message "MSVC build tools $msvcHave are installed, not the pinned $($msvcPin.Key)=$($msvcPin.Version): kept as they are (change them with the Visual Studio Installer, or pin $msvcHave)."
+  } else {
+    Write-Log -Tag "rust" -Message "MSVC build tools $msvcHave (pinned $($msvcPin.Key)=$($msvcPin.Version)): OK"
+  }
+}
+
 if ($buildPlan.InstallMsvc) {
   try {
-    Install-MsvcBuildTools -DownloadsDir $paths.DownloadsDir
+    Install-MsvcBuildTools -DownloadsDir $paths.DownloadsDir -Pin (Get-Pin -Name "MsvcBuildTools")
   } catch {
     if ("$buildToolsMode".Trim().ToLowerInvariant() -eq "msvc") { throw }
     Write-Log -Tag "rust" -Level "WARN" -Message "MSVC build tools not installed ($($_.Exception.Message)). Falling back to the GNU toolchain + WinLibs GCC; re-run the rust stage to try again."

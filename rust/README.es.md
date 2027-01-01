@@ -20,9 +20,19 @@ ejecuta `pwsh ./main.ps1 -Tool rust`.
   elevado o no (se verifica con `whoami /groups`, sin elevar). Solo el
   instalador de las Build Tools se ejecuta elevado; si rechazas su aviso de
   UAC, `auto` vuelve a GNU.
-- **Instalación de MSVC**: el `vs_BuildTools.exe` actual de Microsoft
-  (`Microsoft.VisualStudio.Workload.VCTools`), que solo se ejecuta si su
-  firma es válida y de Microsoft Corporation.
+- **Instalación de MSVC**: el `vs_BuildTools.exe` de versión fija de
+  Microsoft para `RUST__MSVC_VERSION` (por defecto `18.11.6`, el canal LTSC:
+  solo correcciones, soporte más largo), listado en `pins.psd1` con su
+  SHA-256, que solo se ejecuta si ese hash coincide y su firma es válida y
+  de Microsoft Corporation (`Microsoft.VisualStudio.Workload.VCTools`). Las
+  Build Tools que ya estaban instaladas se dejan como están; la etapa de
+  rust registra un WARN cuando su versión no es la fijada (cambiarla
+  requiere el Visual Studio Installer y admin). Para pasar a una versión
+  nueva, toma el enlace de Build Tools de la tabla "Fixed-version
+  Bootstrappers" del
+  [historial de versiones de Visual Studio](https://learn.microsoft.com/es-es/visualstudio/releases/2026/release-history)
+  (el segmento de 64 caracteres hex de la URL es el SHA-256 del archivo),
+  agrégalo a `pins.psd1` y cambia `RUST__MSVC_VERSION`.
 - **GNU**: el GCC de WinLibs fijado (`pins.psd1`, SHA-256 verificado) va a
   `<INSTALL_DIR>/winlibs/<version>` y le llega al crate `cc` (ring,
   rquickjs, ...) con `CC_x86_64_pc_windows_gnu`,

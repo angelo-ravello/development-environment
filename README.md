@@ -220,9 +220,9 @@ x.y.z) and `NODE__VERSION` (an exact x.y.z too) follow their own rules, and Java
 
 **Downloads outside mise are pinned by SHA-256.** Their version is a key
 too (`GIT__VERSION`, `MISE__VERSION`, `FONTS__VERSION`,
-`RUST__WINLIBS_VERSION`), and `pins.psd1` lists, per version, the URL and
-SHA-256 of PortableGit, mise itself, the JetBrainsMono Nerd Font and WinLibs
-GCC. A version missing there fails `main.ps1` before anything runs (mise
+`RUST__WINLIBS_VERSION`, `RUST__MSVC_VERSION`), and `pins.psd1` lists, per
+version, the URL and SHA-256 of PortableGit, mise itself, the JetBrainsMono
+Nerd Font, WinLibs GCC and the Visual Studio Build Tools bootstrapper. A version missing there fails `main.ps1` before anything runs (mise
 excepted: `mise self-update` checks the release signature itself), and an
 empty value means the newest version listed there. A file whose hash differs is
 deleted and nothing is extracted. An existing mise is moved to the pinned

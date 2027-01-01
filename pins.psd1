@@ -81,4 +81,23 @@
       }
     }
   }
+
+  # Visual Studio Build Tools, FIXED-VERSION bootstrapper (rust/install.ps1,
+  # only when RUST__BUILD_TOOLS picks MSVC and it must be installed). LTSC
+  # channel: only fixes, longer support. Taken from the "Fixed-version
+  # Bootstrappers" table of learn.microsoft.com/visualstudio/releases/2026/
+  # release-history; the 64-hex segment of each URL is the file's SHA-256
+  # (checked on 18.11.6), and the file's ProductVersion reads "18.11.6 LTSC".
+  # The bootstrapper downloads its signed payloads from Microsoft at install
+  # time; its Authenticode signature is checked as well.
+  MsvcBuildTools = @{
+    Key      = 'RUST__MSVC_VERSION'
+    Platform = 'windows'
+    Versions = @{
+      '18.11.6' = @{
+        Url    = 'https://download.visualstudio.microsoft.com/download/pr/de74b263-d0cb-4b5f-a2d9-5dd359f70ac4/c37050f44beef8cd016bf7007e10933940da3fc76bcb34d9a509fe26faba66cb/vs_BuildTools.exe'
+        Sha256 = 'c37050f44beef8cd016bf7007e10933940da3fc76bcb34d9a509fe26faba66cb'
+      }
+    }
+  }
 }
