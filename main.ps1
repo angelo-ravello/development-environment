@@ -429,35 +429,43 @@ if ($IsWindows) {
 # --- Tool stages, canonical order. Hard tools (mise, git) abort the run on
 # failure - or if their command isn't resolvable afterwards; everything else
 # is soft: failures are logged and the run keeps going. -------------------
+# Stage actions are plain scriptblocks that get their values as arguments
+# (Invoke-Stage -ArgumentList), never .GetNewClosure(): a closure's module
+# scope holds its own copy of $LASTEXITCODE, which native commands do not
+# update, so once any program had run (mise's stage) every later stage read
+# a frozen 0 - no `if ($LASTEXITCODE -ne 0)` check in an install script or
+# in Invoke-ExternalCommand ever saw a failure. Found when git's
+# GIT__SSL_VERIFY check "removed" a key that was not there.
+$declarativeAction = { param($Entry, $Root) Install-CatalogTool -Entry $Entry -RepoRoot $Root }
+$scriptedAction = { param($Script, $ScriptArgs) & $Script @ScriptArgs }
+$reinstallAction = {
+  param($Entry, $MiseBefore, $Install, $InstallArgs)
+  # Reinstall = mise re-downloads what it already has for this tool, then
+  # the normal stage runs (it is idempotent, so config files are re-checked
+  # and re-deployed if they differ). A tool mise does not manage just
+  # re-runs its stage.
+  if (@($Entry.MiseTools | Where-Object { $MiseBefore.ContainsKey($_) }).Count -gt 0) { Invoke-MiseReinstall -Entry $Entry -MiseTools $MiseBefore }
+  else { Write-Log -Tag "bootstrap" -Message "$($Entry.Name): not managed by mise - reinstall re-runs its stage" }
+  & $Install @InstallArgs
+}
 foreach ($step in $plan) {
   $entry = $step.Tool
   $reinstallThis = $Reinstall -and $step.Reason -eq "selected"
   if ($entry.Declarative) {
     # Declarative entry (Mise/Env/Sync in catalog.psd1): the generic installer.
-    $install = { Install-CatalogTool -Entry $entry -RepoRoot $RepoRoot }.GetNewClosure()
+    $action = $declarativeAction; $actionArgs = @($entry, $RepoRoot)
     $source = "catalog.psd1"
   } else {
-    $installScript = Join-Path $RepoRoot $entry.Folder $entry.Script
-    $scriptArgs = $entry.Arguments
-    $install = { & $installScript @scriptArgs }.GetNewClosure()
+    $action = $scriptedAction; $actionArgs = @((Join-Path $RepoRoot $entry.Folder $entry.Script), $entry.Arguments)
     $source = "$($entry.Folder)/$($entry.Script)"
   }
-  $action = $install
   if ($reinstallThis) {
-    # Reinstall = mise re-downloads what it already has for this tool, then
-    # the normal stage runs (it is idempotent, so config files are re-checked
-    # and re-deployed if they differ). A tool mise does not manage just
-    # re-runs its stage.
-    $owned = @($entry.MiseTools | Where-Object { $miseBefore.ContainsKey($_) })
-    $action = {
-      if ($owned.Count -gt 0) { Invoke-MiseReinstall -Entry $entry -MiseTools $miseBefore }
-      else { Write-Log -Tag "bootstrap" -Message "$($entry.Name): not managed by mise - reinstall re-runs its stage" }
-      & $install
-    }.GetNewClosure()
+    $actionArgs = @($entry, $miseBefore, $action, $actionArgs)
+    $action = $reinstallAction
   }
 
   if ($entry.Hard) {
-    Invoke-Stage -Name $entry.Name -Action $action | Out-Null
+    Invoke-Stage -Name $entry.Name -Action $action -ArgumentList $actionArgs | Out-Null
     $cmd = Get-Command $entry.Name -ErrorAction SilentlyContinue
     if (-not $cmd) {
       throw "$($entry.Name) did not install correctly - '$($entry.Name)' not found on PATH after $source ran"
@@ -465,7 +473,7 @@ foreach ($step in $plan) {
     Write-Log -Tag "bootstrap" -Message "$($entry.Name) executable: $($cmd.Source)"
     $results[$entry.Name] = $true
   } else {
-    $results[$entry.Name] = Invoke-Stage -Name $entry.Name -Action $action -ContinueOnError
+    $results[$entry.Name] = Invoke-Stage -Name $entry.Name -Action $action -ArgumentList $actionArgs -ContinueOnError
   }
 }
 

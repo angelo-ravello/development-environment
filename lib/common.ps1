@@ -58,12 +58,16 @@ function Invoke-Stage {
   param(
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][scriptblock]$Action,
+    # Passed to $Action. Use this instead of .GetNewClosure(): a closure gets
+    # its own copy of $LASTEXITCODE, which native commands never update, so
+    # every exit-code check run inside it would read a stale value.
+    [object[]]$ArgumentList = @(),
     [switch]$ContinueOnError
   )
   Write-Log -Tag "bootstrap" -Message "Starting stage: $Name"
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
   try {
-    & $Action
+    & $Action @ArgumentList
     $sw.Stop()
     Write-Log -Tag "bootstrap" -Message "Finished stage: $Name (elapsed $([math]::Round($sw.Elapsed.TotalSeconds, 3))s)"
     return $true
