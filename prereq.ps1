@@ -116,9 +116,10 @@ $RequiredKeys = $PathKeys + @("GIT__NAME", "GIT__EMAIL", "GIT__SSL_VERIFY") + $J
 # local Maven home (empty = download them with mise instead) and FOLDER__SHORTCUTS
 # (";"-separated folders for yazi's "g 1".."g 9"; empty = no shortcuts).
 # RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS);
-# RUST__TARGETS optional extra rustup targets (comma-separated, empty = none).
-$OptionalKeys = @("JAVA__LOCAL_PATHS", "MAVEN__LOCAL_PATH", "RUST__VERSION", "RUST__TARGETS", "NODE__VERSION", "FOLDER__SHORTCUTS")
-$ToolPinKeys = @("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")
+# RUST__TARGETS optional extra rustup targets (comma-separated, empty = none);
+# RUST__BUILD_TOOLS auto | msvc | gnu (empty = auto).
+$OptionalKeys = @("JAVA__LOCAL_PATHS", "MAVEN__LOCAL_PATH", "RUST__VERSION", "RUST__TARGETS", "RUST__BUILD_TOOLS", "NODE__VERSION", "FOLDER__SHORTCUTS")
+$ToolPinKeys = @("RUST__VERSION", "RUST__TARGETS", "RUST__BUILD_TOOLS", "NODE__VERSION")
 
 # Returns an error message for a non-empty, malformed version pin, else $null.
 function Get-ToolVersionError {
@@ -127,6 +128,7 @@ function Get-ToolVersionError {
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
   if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  if ($Key -eq "RUST__BUILD_TOOLS" -and $v -notmatch '^(?i:auto|msvc|gnu)$') { return "'$v' must be auto, msvc or gnu, or empty (= auto)" }
   if ($Key -eq "RUST__TARGETS" -and $v -notmatch '^[a-z0-9_.-]+(\s*,\s*[a-z0-9_.-]+)*$') { return "'$v' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" }
   return $null
 }
@@ -263,6 +265,7 @@ function Read-ConfigSettings {
       $what = switch ($key) {
         "RUST__VERSION" { "exact Rust version to pin, e.g. 1.101.0; empty = latest" }
         "RUST__TARGETS" { "extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none" }
+        "RUST__BUILD_TOOLS" { "auto, msvc or gnu: MSVC when installed or when you are an administrator (auto), else GNU + WinLibs GCC; empty = auto" }
         default { "Node major version to pin, e.g. 26; empty = current LTS" }
       }
       while ($true) {

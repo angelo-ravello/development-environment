@@ -615,11 +615,12 @@ function Get-ToolVersionError {
   if (-not $v) { return $null }
   if ($Key -eq "RUST__VERSION" -and $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return "'$v' must be an exact Rust version like 1.101.0, or empty" }
   if ($Key -eq "NODE__VERSION" -and $v -notmatch '^[1-9][0-9]{0,2}$') { return "'$v' must be a Node major version like 26, or empty" }
+  if ($Key -eq "RUST__BUILD_TOOLS" -and $v -notmatch '^(?i:auto|msvc|gnu)$') { return "'$v' must be auto, msvc or gnu, or empty (= auto)" }
   if ($Key -eq "RUST__TARGETS" -and $v -notmatch '^[a-z0-9_.-]+(\s*,\s*[a-z0-9_.-]+)*$') { return "'$v' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" }
   return $null
 }
 function Get-ToolVersionPin {
-  param([Parameter(Mandatory)][ValidateSet("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")][string]$Key)
+  param([Parameter(Mandatory)][ValidateSet("RUST__VERSION", "RUST__TARGETS", "RUST__BUILD_TOOLS", "NODE__VERSION")][string]$Key)
   $value = ([string](Get-AppConfig)[$Key]).Trim()
   $err = Get-ToolVersionError -Key $Key -Value $value
   if ($err) { throw "${Key} in application.properties: $err" }
@@ -636,6 +637,133 @@ function Test-MsvcBuildTools {
   if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { return $false }
   $found = & $vswhere -products "*" -latest -requires "Microsoft.VisualStudio.Component.VC.Tools.x86.x64" -property installationPath 2>$null
   return [bool]("$found".Trim())
+}
+
+# True when the current Windows user is a member of the local
+# Administrators group, elevated or not. With UAC the normal (filtered)
+# token still carries BUILTIN\Administrators (S-1-5-32-544) as "Group used
+# for deny only", which whoami.exe reports; .NET's WindowsIdentity.Groups
+# leaves deny-only groups out, so it is not used. Reading the groups needs
+# no elevation. System32's whoami.exe is called by path because Git's
+# coreutils ship a different `whoami` that may come first on PATH.
+function Test-UserIsAdministrator {
+  if (-not $IsWindows) { return $false }
+  $whoami = Join-Path $env:SystemRoot "System32" "whoami.exe"
+  if (-not (Test-Path -LiteralPath $whoami -PathType Leaf)) { return $false }
+  $result = Invoke-ProcessWithTimeout -FilePath $whoami -Arguments @("/groups", "/fo", "csv", "/nh") -TimeoutSec 30
+  return [bool]($result.StdOut -match '"S-1-5-32-544"')
+}
+
+# What the rust stage does for C/C++ build tools, from RUST__BUILD_TOOLS
+# (auto | msvc | gnu; empty = auto). Pure, fixture-tested. Returns
+#   Flavor       msvc | gnu | host (Linux: the distro's compiler, nothing to do)
+#   InstallMsvc  run the Visual Studio Build Tools installer (UAC prompt)
+#   InstallMingw install the pinned WinLibs GCC for the gnu toolchain
+#   Reason       one line for the log
+# auto: MSVC already installed -> msvc; user is an administrator -> install
+# MSVC; otherwise gnu + WinLibs. msvc: like auto but never falls back (not
+# an administrator = error). gnu: always gnu + WinLibs, never MSVC.
+function Get-RustBuildToolsPlan {
+  param([AllowEmptyString()][string]$Mode, [bool]$IsWindowsHost = $IsWindows, [bool]$HasMsvc = $false, [bool]$IsAdmin = $false)
+  $m = if ([string]::IsNullOrWhiteSpace($Mode)) { "auto" } else { $Mode.Trim().ToLowerInvariant() }
+  if (@("auto", "msvc", "gnu") -notcontains $m) { throw "RUST__BUILD_TOOLS '$Mode' must be auto, msvc or gnu" }
+  $plan = { param($f, $msvc, $mingw, $why) [pscustomobject]@{ Flavor = $f; InstallMsvc = $msvc; InstallMingw = $mingw; Reason = $why } }
+  if (-not $IsWindowsHost) { return (& $plan "host" $false $false "not Windows: the host toolchain and the system C compiler are used") }
+  if ($m -eq "gnu") { return (& $plan "gnu" $false $true "RUST__BUILD_TOOLS=gnu: GNU toolchain + WinLibs GCC") }
+  if ($HasMsvc) { return (& $plan "msvc" $false $false "MSVC build tools found: MSVC toolchain") }
+  if ($IsAdmin) { return (& $plan "msvc" $true $false "RUST__BUILD_TOOLS=${m} and this user is an administrator: installing the MSVC build tools (UAC prompt)") }
+  if ($m -eq "msvc") { throw "RUST__BUILD_TOOLS=msvc but the MSVC build tools are not installed and this user is not an administrator (installing them needs admin). Use auto or gnu." }
+  return (& $plan "gnu" $false $true "no MSVC build tools and no administrator rights: GNU toolchain + WinLibs GCC")
+}
+
+# Installs the Visual Studio Build Tools with the C++ workload (MSVC,
+# Windows SDK) through Microsoft's bootstrapper, ELEVATED: Windows shows a
+# UAC prompt, and declining it throws. The bootstrapper is always the
+# current release (Microsoft does not publish a fixed-hash one), so it is
+# only run when its Authenticode signature is valid and from Microsoft
+# Corporation. --passive shows progress without questions; the wait is
+# bounded (exit 3010 = a reboot is needed to finish). Licensing: the Build
+# Tools follow the Visual Studio license (see rust/README.md).
+function Install-MsvcBuildTools {
+  param([Parameter(Mandatory)][string]$DownloadsDir, [int]$TimeoutMin = 90)
+  $url = "https://aka.ms/vs/stable/vs_BuildTools.exe"
+  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
+  $exe = Join-Path $DownloadsDir "vs_BuildTools.exe"
+  Write-Log -Tag "rust" -Message "Downloading the Visual Studio Build Tools bootstrapper: $url"
+  Invoke-WebRequest -Uri $url -OutFile $exe -TimeoutSec 300 -UseBasicParsing
+  $sig = Get-AuthenticodeSignature -LiteralPath $exe
+  if ($sig.Status -ne "Valid" -or "$($sig.SignerCertificate.Subject)" -notmatch 'O=Microsoft Corporation') {
+    Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+    throw "vs_BuildTools.exe signature is not a valid Microsoft one (status $($sig.Status), signer '$($sig.SignerCertificate.Subject)') - not running it"
+  }
+  Write-Log -Tag "rust" -Message "Signature OK ($($sig.SignerCertificate.Subject)). Starting the installer ELEVATED - accept the UAC prompt (timeout ${TimeoutMin} min)."
+  $installArgs = @("--passive", "--wait", "--norestart", "--nocache", "--add", "Microsoft.VisualStudio.Workload.VCTools", "--includeRecommended")
+  $proc = Start-Process -FilePath $exe -ArgumentList $installArgs -Verb RunAs -PassThru
+  if (-not $proc.WaitForExit($TimeoutMin * 60 * 1000)) {
+    try { Stop-Process -Id $proc.Id -Force } catch { }
+    throw "The Build Tools installer did not finish within $TimeoutMin minutes and was stopped"
+  }
+  $code = $proc.ExitCode
+  if ($code -eq 3010) {
+    Write-Log -Tag "rust" -Level "WARN" -Message "Build Tools installed; Windows needs a REBOOT to finish (exit code 3010)."
+  } elseif ($code -ne 0) {
+    throw "The Build Tools installer failed with exit code $code"
+  }
+  if (-not (Test-MsvcBuildTools)) { throw "The Build Tools installer finished (exit code $code) but vswhere does not find the C++ tools" }
+  Write-Log -Tag "rust" -Message "MSVC build tools installed"
+}
+
+# Reads one entry of pins.psd1 (repo root): Version, Url, Sha256.
+function Get-Pin {
+  param([Parameter(Mandatory)][string]$Name, [string]$Path)
+  if (-not $Path) { $Path = Join-Path (Split-Path -Parent $PSScriptRoot) "pins.psd1" }
+  $pins = Import-PowerShellDataFile -LiteralPath $Path
+  if (-not $pins.ContainsKey($Name)) { throw "pins.psd1 has no '$Name' entry" }
+  $pin = $pins[$Name]
+  foreach ($field in @("Version", "Url", "Sha256")) { if (-not $pin[$field]) { throw "pins.psd1 '$Name' has no $field" } }
+  if ($pin.Sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw "pins.psd1 '$Name' Sha256 is not a SHA-256 hex string" }
+  return [pscustomobject]@{ Name = $Name; Version = [string]$pin.Version; Url = [string]$pin.Url; Sha256 = ([string]$pin.Sha256).ToLowerInvariant() }
+}
+
+# Downloads a pinned zip into DownloadsDir, verifies its SHA-256 and
+# extracts it into DestDir. Idempotent: a cached download with the right
+# hash is reused, and DestDir is left alone when its .devenv-sha256 marker
+# already names this hash. A hash mismatch deletes the file and throws, so
+# nothing unverified is ever extracted. Extraction goes to a temporary
+# sibling first and is renamed into place, so an interrupted run never
+# leaves a half-extracted DestDir that looks complete.
+function Install-PinnedZip {
+  param([Parameter(Mandatory)]$Pin, [Parameter(Mandatory)][string]$DestDir, [Parameter(Mandatory)][string]$DownloadsDir, [int]$TimeoutSec = 900, [string]$Tag = "common")
+  $marker = Join-Path $DestDir ".devenv-sha256"
+  if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $Pin.Sha256)) {
+    Write-Log -Tag $Tag -Message "OK  $($Pin.Name) $($Pin.Version) already extracted in $DestDir"
+    return
+  }
+  New-Item -ItemType Directory -Force -Path $DownloadsDir | Out-Null
+  $file = Join-Path $DownloadsDir (Split-Path -Leaf ([Uri]$Pin.Url).AbsolutePath)
+  $ok = (Test-Path -LiteralPath $file) -and ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq $Pin.Sha256)
+  if ($ok) {
+    Write-Log -Tag $Tag -Message "Using the cached, verified download $file"
+  } else {
+    $partial = "$file.partial"
+    Write-Log -Tag $Tag -Message "Downloading $($Pin.Name) $($Pin.Version): $($Pin.Url) (timeout ${TimeoutSec}s)"
+    Invoke-WebRequest -Uri $Pin.Url -OutFile $partial -TimeoutSec $TimeoutSec -UseBasicParsing
+    $hash = (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -ne $Pin.Sha256) {
+      Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+      throw "SHA-256 mismatch for $($Pin.Url): expected $($Pin.Sha256), got $hash - file deleted, nothing extracted"
+    }
+    Move-Item -LiteralPath $partial -Destination $file -Force
+    Write-Log -Tag $Tag -Message "SHA-256 verified: $hash"
+  }
+  $staging = "$DestDir.extracting"
+  if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+  Write-Log -Tag $Tag -Message "Extracting into $DestDir"
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($file, $staging)
+  if (Test-Path -LiteralPath $DestDir) { Remove-Item -LiteralPath $DestDir -Recurse -Force }
+  Move-Item -LiteralPath $staging -Destination $DestDir
+  Set-Content -LiteralPath $marker -Value $Pin.Sha256 -NoNewline
 }
 
 # The mise/rustup toolchain name for a Rust version: on Windows without the
@@ -875,7 +1003,7 @@ function Test-AppConfigComplete {
     if ($shapeError) { $bad += "FOLDER__SHORTCUTS ($shapeError)" }
   }
   # RUST__VERSION / NODE__VERSION are optional version pins.
-  foreach ($key in @("RUST__VERSION", "RUST__TARGETS", "NODE__VERSION")) {
+  foreach ($key in @("RUST__VERSION", "RUST__TARGETS", "RUST__BUILD_TOOLS", "NODE__VERSION")) {
     $err = Get-ToolVersionError -Key $key -Value ([string]$config[$key])
     if ($err) { $bad += "$key ($err)" }
   }

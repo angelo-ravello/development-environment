@@ -8,13 +8,25 @@
 # rust`), which is then pinned as that exact version too, so a re-run never
 # moves on its own: bump RUST__VERSION (or empty it and re-run) to upgrade.
 #
-# Toolchain flavour (Windows): `*-pc-windows-msvc` needs Microsoft's
-# link.exe (Visual Studio / Build Tools, C++ workload). Without it rustc
-# finds coreutils' or Git's `link` on PATH and fails with "extra operand", so
-# the GNU toolchain (`<version>-x86_64-pc-windows-gnu`, ships its own MinGW
-# linker) is used instead. mise's core:rust backend accepts that full
-# toolchain name as the version and keeps the toolchains in rustup
-# (~/.rustup), linking them from its installs dir.
+# Toolchain flavour and C/C++ build tools (Windows), from RUST__BUILD_TOOLS
+# (auto | msvc | gnu, empty = auto; decided by Get-RustBuildToolsPlan):
+#   - MSVC (`*-pc-windows-msvc`) needs Microsoft's link.exe (Visual Studio
+#     Build Tools, C++ workload). Without it rustc finds coreutils' or Git's
+#     `link` on PATH and fails with "extra operand". auto/msvc use it when
+#     vswhere finds it; when it is missing and the user is an administrator
+#     (Test-UserIsAdministrator), Install-MsvcBuildTools installs it through
+#     a UAC prompt (signature-checked Microsoft bootstrapper). A declined or
+#     failed install falls back to GNU under auto, and fails under msvc.
+#   - GNU (`<version>-x86_64-pc-windows-gnu`) links with its own bundled
+#     MinGW, but crates with C code (ring, rquickjs, ...) need a C compiler:
+#     the pinned WinLibs GCC (pins.psd1, SHA-256 verified) is extracted to
+#     <INSTALL_DIR>/winlibs/<version> and handed to the cc crate through
+#     CC_/CXX_/AR_x86_64_pc_windows_gnu user variables. Nothing goes on
+#     PATH (WinLibs also ships cmake, ninja, strings, iconv... that would
+#     shadow other tools) and MSVC builds never see those variables.
+# mise's core:rust backend accepts the full gnu toolchain name as the
+# version and keeps the toolchains in rustup (~/.rustup), linking them from
+# its installs dir.
 #
 # Cleanup: every other mise rust install is `mise uninstall`ed (that also
 # runs `rustup toolchain uninstall`), then numbered rustup toolchains left
@@ -38,11 +50,48 @@ if (-not $version) {
   if ($LASTEXITCODE -ne 0 -or $version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "mise latest rust failed (exit code $LASTEXITCODE, output '$version')" }
   Write-Log -Tag "rust" -Message "RUST__VERSION is empty: pinning the newest stable, $version"
 }
+$buildToolsMode = Get-ToolVersionPin -Key "RUST__BUILD_TOOLS"
 $hasMsvc = Test-MsvcBuildTools
-$wanted = Get-RustToolchainName -Version $version -HasMsvc $hasMsvc
-if ($IsWindows -and -not $hasMsvc) {
-  Write-Log -Tag "rust" -Message "MSVC build tools not found: using the GNU toolchain ($wanted)"
+$isAdmin = $false
+if ($IsWindows -and -not $hasMsvc) { $isAdmin = Test-UserIsAdministrator }
+$buildPlan = Get-RustBuildToolsPlan -Mode $buildToolsMode -HasMsvc $hasMsvc -IsAdmin $isAdmin
+Write-Log -Tag "rust" -Message "Build tools: $($buildPlan.Reason)"
+$paths = Get-BootstrapPaths
+
+if ($buildPlan.InstallMsvc) {
+  try {
+    Install-MsvcBuildTools -DownloadsDir $paths.DownloadsDir
+  } catch {
+    if ("$buildToolsMode".Trim().ToLowerInvariant() -eq "msvc") { throw }
+    Write-Log -Tag "rust" -Level "WARN" -Message "MSVC build tools not installed ($($_.Exception.Message)). Falling back to the GNU toolchain + WinLibs GCC; re-run the rust stage to try again."
+    $buildPlan = Get-RustBuildToolsPlan -Mode "gnu"
+  }
 }
+
+if ($buildPlan.InstallMingw) {
+  $pin = Get-Pin -Name "WinLibs"
+  $winlibsRoot = Join-Path $paths.InstallDir "winlibs"
+  $dest = Join-Path $winlibsRoot $pin.Version
+  Install-PinnedZip -Pin $pin -DestDir $dest -DownloadsDir $paths.DownloadsDir -Tag "rust"
+  $gcc = Join-Path $dest "mingw64" "bin" "gcc.exe"
+  if (-not (Test-Path -LiteralPath $gcc -PathType Leaf)) {
+    $gcc = Get-ChildItem -LiteralPath $dest -Recurse -Filter "gcc.exe" -File | Select-Object -First 1 -ExpandProperty FullName
+  }
+  if (-not $gcc) { throw "gcc.exe not found under $dest" }
+  $bin = Split-Path -Parent $gcc
+  Set-UserEnvVar -Name "CC_x86_64_pc_windows_gnu" -Value $gcc
+  Set-UserEnvVar -Name "CXX_x86_64_pc_windows_gnu" -Value (Join-Path $bin "g++.exe")
+  Set-UserEnvVar -Name "AR_x86_64_pc_windows_gnu" -Value (Join-Path $bin "ar.exe")
+  Invoke-ExternalCommand -Exe $gcc -Arguments @("--version") -Label "gcc --version"
+  # Older pinned versions are removed once the current one is in place.
+  foreach ($old in @(Get-ChildItem -LiteralPath $winlibsRoot -Directory | Where-Object { $_.Name -ne $pin.Version })) {
+    Write-Log -Tag "rust" -Message "Removing old WinLibs $($old.Name)"
+    Remove-Item -LiteralPath $old.FullName -Recurse -Force
+  }
+}
+
+$wanted = Get-RustToolchainName -Version $version -HasMsvc ($buildPlan.Flavor -ne "gnu")
+Write-Log -Tag "rust" -Message "Toolchain: $wanted"
 
 # --- 2. Install + global default ---
 Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "rust@$wanted") -Label "mise use --global rust@$wanted"

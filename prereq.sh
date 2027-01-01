@@ -93,8 +93,9 @@ REQUIRED_KEYS="$PATH_KEYS GIT__NAME GIT__EMAIL GIT__SSL_VERIFY JAVA__VERSIONS JA
 # local Maven home (empty = download them with mise instead) and FOLDER__SHORTCUTS
 # (";"-separated folders for yazi's "g 1".."g 9"; empty = no shortcuts).
 # RUST__VERSION / NODE__VERSION are optional version pins (empty = latest / LTS);
-# RUST__TARGETS optional extra rustup targets (comma-separated, empty = none).
-OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION RUST__TARGETS NODE__VERSION FOLDER__SHORTCUTS"
+# RUST__TARGETS optional extra rustup targets (comma-separated, empty = none);
+# RUST__BUILD_TOOLS auto | msvc | gnu (empty = auto; only Windows acts on it).
+OPTIONAL_KEYS="JAVA__LOCAL_PATHS MAVEN__LOCAL_PATH RUST__VERSION RUST__TARGETS RUST__BUILD_TOOLS NODE__VERSION FOLDER__SHORTCUTS"
 ALL_KEYS="$REQUIRED_KEYS $OPTIONAL_KEYS"
 
 tool_version_error() {
@@ -104,6 +105,7 @@ tool_version_error() {
   case "$1" in
     RUST__VERSION) printf '%s' "$2" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf "'%s' must be an exact Rust version like 1.101.0, or empty" "$2" ;;
     NODE__VERSION) printf '%s' "$2" | grep -qE '^[1-9][0-9]{0,2}$' || printf "'%s' must be a Node major version like 26, or empty" "$2" ;;
+    RUST__BUILD_TOOLS) printf '%s' "$2" | grep -qiE '^(auto|msvc|gnu)$' || printf "'%s' must be auto, msvc or gnu, or empty (= auto)" "$2" ;;
     RUST__TARGETS) printf '%s' "$2" | grep -qE '^[a-z0-9_.-]+([[:space:]]*,[[:space:]]*[a-z0-9_.-]+)*$' || printf "'%s' must be comma-separated rustup targets like aarch64-linux-android,x86_64-linux-android, or empty" "$2" ;;
   esac
 }
@@ -267,9 +269,11 @@ ask_setting() {
         msg="$(local_paths_error "$key" "$ANSWER")"
         if [ -n "$msg" ]; then log "WARN" "$key: $msg"; continue; fi
         return 0 ;;
-      RUST__VERSION|RUST__TARGETS|NODE__VERSION)
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION)
         # Optional: Enter = the shown default (empty when none), "-" clears it.
-        if [ "$key" = RUST__TARGETS ]; then
+        if [ "$key" = RUST__BUILD_TOOLS ]; then
+          ask "RUST__BUILD_TOOLS (optional: auto, msvc or gnu - only used on Windows; empty = auto; Enter = keep, - clears)" "$default"
+        elif [ "$key" = RUST__TARGETS ]; then
           ask "RUST__TARGETS (optional: extra rustup targets, comma-separated, e.g. aarch64-linux-android,x86_64-linux-android; empty = none; Enter = keep, - clears)" "$default"
         elif [ "$key" = RUST__VERSION ]; then
           ask "RUST__VERSION (optional: exact Rust version to pin, e.g. 1.101.0; empty = latest; Enter = keep, - clears)" "$default"
@@ -396,7 +400,7 @@ default_for() {
   local key="$1" value
   value="$(get_config_value "$key")"
   case "$key" in
-    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|NODE__VERSION) ;;   # optional: as is
+    JAVA__LOCAL_PATHS|MAVEN__LOCAL_PATH|FOLDER__SHORTCUTS|RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION) ;;   # optional: as is
     GIT__NAME)  [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.name 2>/dev/null || true)" ;;
     GIT__EMAIL) [ -z "$value" ] && command -v git >/dev/null 2>&1 && value="$(git config --global user.email 2>/dev/null || true)" ;;
     GIT__SSL_VERIFY)
@@ -425,7 +429,7 @@ invalid_keys() {
     value="$(get_config_value "$key")"
     case "$key" in
       FOLDER__SHORTCUTS) [ -n "$(shortcuts_error "$value")" ] && out="$out $key" ;;
-      RUST__VERSION|RUST__TARGETS|NODE__VERSION) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
+      RUST__VERSION|RUST__TARGETS|RUST__BUILD_TOOLS|NODE__VERSION) [ -n "$(tool_version_error "$key" "$value")" ] && out="$out $key" ;;
       *) [ -n "$(local_paths_error "$key" "$value")" ] && out="$out $key" ;;
     esac
   done

@@ -42,7 +42,7 @@
       Env = @{ GH_TELEMETRY = 'false'; GH_NO_UPDATE_NOTIFIER = '1'; GH_NO_EXTENSION_UPDATE_NOTIFIER = '1' } }
 
     @{ Name = 'python'; Needs = @('mise'); Description = 'Python'; Mise = @('python') }
-    @{ Name = 'rust'; Needs = @('mise'); Description = 'Rust toolchain, one pinned version (RUST__VERSION)' }
+    @{ Name = 'rust'; Needs = @('mise'); Description = 'Rust toolchain, one pinned version (RUST__VERSION) + Windows build tools (RUST__BUILD_TOOLS)' }
     @{ Name = 'zig'; Needs = @('mise'); Description = 'Zig'; Mise = @('zig') }
     @{ Name = 'java'; Needs = @('mise'); Description = 'JDKs (JAVA__VERSIONS; Temurin or JAVA__LOCAL_PATHS) + JAVA_HOME + certificates' }
     @{ Name = 'maven'; Needs = @('mise'); Description = 'Apache Maven (latest, or MAVEN__LOCAL_PATH)' }
