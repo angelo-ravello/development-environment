@@ -851,13 +851,22 @@ function Get-RustToolchainName {
 #             which is not the wanted one. Channel toolchains (stable, beta,
 #             nightly, nightly-<date>) are never planned: a project's
 #             rust-toolchain.toml may need them.
-# A plain wanted name (no triple, e.g. "1.101.0") matches "1.101.0-<triple>".
+# A plain wanted name (no triple, e.g. "1.101.0", the MSVC/host toolchain)
+# matches rustup's "1.101.0-<host triple>", but never a Windows GNU one
+# ("1.101.0-x86_64-pc-windows-gnu" / "-gnullvm"): that is the other flavour.
+#   Conflicts - the Mise entries `mise use rust@<Wanted>` would take as
+#             already satisfying the wanted name (mise matches a plain version
+#             as a prefix: with "1.101.0-x86_64-pc-windows-gnu" installed,
+#             `mise use rust@1.101.0` installs nothing and exports
+#             RUSTUP_TOOLCHAIN=<the gnu one>, overriding `rustup default`).
+#             They must be uninstalled BEFORE the use step.
 function Get-RustCleanupPlan {
   param([string[]]$MiseVersions = @(), [string[]]$RustupToolchains = @(), [Parameter(Mandatory)][string]$Wanted)
-  $isWanted = { param($n) $n -eq $Wanted -or ($Wanted -notmatch '-' -and $n -like "$Wanted-*") }
+  $isWanted = { param($n) $n -eq $Wanted -or ($Wanted -notmatch '-' -and $n -like "$Wanted-*" -and $n -notmatch '-pc-windows-gnu(llvm)?$') }
   $mise = @($MiseVersions | Where-Object { $_ -and -not (& $isWanted $_) })
+  $conflicts = @($mise | Where-Object { $_ -like "$Wanted-*" })
   $rustup = @($RustupToolchains | Where-Object { $_ -match '^[0-9]+\.[0-9]+(\.[0-9]+)?-' -and -not (& $isWanted $_) })
-  return [pscustomobject]@{ Mise = $mise; Rustup = $rustup }
+  return [pscustomobject]@{ Mise = $mise; Conflicts = $conflicts; Rustup = $rustup }
 }
 
 function Get-MiseInstalled {

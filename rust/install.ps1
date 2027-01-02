@@ -107,6 +107,14 @@ $wanted = Get-RustToolchainName -Version $version -HasMsvc ($buildPlan.Flavor -n
 Write-Log -Tag "rust" -Message "Toolchain: $wanted"
 
 # --- 2. Install + global default ---
+# A mise install whose name starts with the wanted one (the gnu toolchain of
+# the same version when MSVC is wanted) would satisfy `mise use` as it is, so
+# it goes first (Get-RustCleanupPlan, Conflicts).
+$conflicts = @((Get-RustCleanupPlan -MiseVersions @(Get-MiseInstalled -Tool "rust" | ForEach-Object { [string]$_.version }) -Wanted $wanted).Conflicts)
+foreach ($v in $conflicts) {
+  Write-Log -Tag "rust" -Message "Uninstalling rust@$v first: mise would take it as rust@$wanted"
+  Invoke-ExternalCommand -Exe "mise" -Arguments @("uninstall", "rust@$v") -Label "mise uninstall rust@$v"
+}
 Invoke-ExternalCommand -Exe "mise" -Arguments @("use", "--global", "rust@$wanted") -Label "mise use --global rust@$wanted"
 
 $rustup = Get-Command rustup -ErrorAction SilentlyContinue
