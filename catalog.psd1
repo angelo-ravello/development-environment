@@ -128,6 +128,11 @@
     # plugin with the same binary name). Neither has telemetry.
     @{ Name = 'kubectl'; Needs = @('mise'); Description = 'kubectl + Azure kubelogin (AKS)'; Mise = @('aqua:kubernetes/kubernetes/kubectl', 'aqua:Azure/kubelogin'); Replaces = @('kubectl', 'azure-kubelogin')
       Note = 'Open a NEW terminal. AKS: az aks get-credentials, then kubelogin convert-kubeconfig (see kubectl/README.md).' }
+    # MCP Inspector (npm:@modelcontextprotocol/inspector, not in mise's
+    # registry): web UI, TUI and CLI for testing MCP servers. Needs Node
+    # >=26.12.1 (engines). Checked in the 2.21.0 tarball: no telemetry or
+    # update check (only OpenTelemetry's no-op API, opt-in per client).
+    @{ Name = 'mcp-inspector'; Needs = @('mise', 'node'); Description = 'MCP Inspector: test MCP servers (mcp-inspector)'; Mise = @('npm:@modelcontextprotocol/inspector') }
     @{ Name = 'rscode'; Needs = @('mise'); MiseTools = @('github:rokartur/rscode'); Description = 'RSCode editor (VS Code ported to Rust/GPUI) + Java/Maven extensions; see rscode/README.md' }
     @{ Name = 'vscode'; Command = 'code'; Description = 'VS Code (only if missing) + Java/Maven (LightWeight jdtls) + Lite and NoAI-NoGit profiles, Workspace Trust off' }
     @{ Name = 'toolbox'; Platform = 'windows'; Command = ''; Description = 'JetBrains Toolbox App (only if missing, Windows), anonymous statistics off; see toolbox/README.md' }
